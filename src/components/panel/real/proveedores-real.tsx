@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * Proveedores y APIs (datos reales).
+ * Proveedores (datos reales).
  * Dice si CJ Dropshipping y AliExpress están respondiendo. Las claves viven solo en el servidor: aquí nunca se ven ni se escriben.
  */
 import Link from 'next/link';
@@ -15,8 +15,8 @@ import { obtenerEstadoProveedores, type EstadoProveedor } from '@/lib/real/monit
 import { PantallaReal, useCarga } from './comun';
 
 function Estado({ p }: { p: EstadoProveedor }) {
-  if (p.estado === 'CONNECTED') return <Badge variant="success"><CheckCircle2 className="size-3" /> Responde</Badge>;
-  if (p.estado === 'ERROR') return <Badge variant="danger"><XCircle className="size-3" /> Falló la última comprobación</Badge>;
+  if (p.estado === 'CONNECTED') return <Badge variant="success"><CheckCircle2 className="size-3" /> Funcionando</Badge>;
+  if (p.estado === 'ERROR') return <Badge variant="danger"><XCircle className="size-3" /> Con problemas</Badge>;
   return <Badge variant="outline"><CircleHelp className="size-3" /> Sin comprobar</Badge>;
 }
 
@@ -27,22 +27,18 @@ export function ProveedoresReal() {
   });
 
   return (
-    <PantallaReal titulo="Proveedores y APIs" subtitulo="Si CJ y AliExpress están respondiendo" cargando={cargando} error={error} alRecargar={recargar} tour="screen:suppliers">
+    <PantallaReal titulo="Proveedores" subtitulo="Si CJ y AliExpress están funcionando ahora mismo" cargando={cargando} error={error} alRecargar={recargar} tour="screen:suppliers">
       {datos && (
         <>
-          <Alert variant="info" title="Tus claves están a salvo">
-            Las claves de tus proveedores están protegidas: desde esta pantalla no se pueden ver ni cambiar.
-            {datos.esAdmin && (
-              <>
-                {' '}
-                Para probarlas o descargar productos, ve a{' '}
-                <Link href="/admin" className="underline underline-offset-2">
-                  Administración
-                </Link>
-                .
-              </>
-            )}
-          </Alert>
+          {datos.esAdmin && (
+            <Alert variant="info" title="Solo lo ves tú (administración)">
+              Para probar los proveedores o descargar productos, ve a{' '}
+              <Link href="/admin" className="underline underline-offset-2">
+                Administración
+              </Link>
+              .
+            </Alert>
+          )}
 
           <div className="grid gap-3 md:grid-cols-2">
             {datos.proveedores.map((p) => (
@@ -61,8 +57,8 @@ export function ProveedoresReal() {
                       <KeyRound className="mt-0.5 size-3.5 shrink-0 text-indigo-300" />
                       <span>
                         {p.cuentaAutorizada
-                          ? 'Cuenta de AliExpress autorizada: se pueden leer fichas y cotizar envíos.'
-                          : 'La cuenta de AliExpress todavía no está autorizada, así que no se pueden leer fichas ni cotizar envíos. El administrador debe autorizarla.'}
+                          ? 'Funcionando: se pueden completar fichas y cotizar envíos.'
+                          : 'Ahora mismo no se pueden completar fichas ni cotizar envíos de AliExpress. Lo estamos resolviendo; la búsqueda y el catálogo siguen funcionando.'}
                       </span>
                     </p>
                   )}
@@ -73,8 +69,8 @@ export function ProveedoresReal() {
             ))}
           </div>
 
-          <Alert variant="info" title="Qué viene después">
-            Más adelante podrás conectar tu propia cuenta de proveedor para que los pedidos se compren solos. Hoy los productos y los precios salen del catálogo común.
+          <Alert variant="info" title="Cómo se compra al proveedor">
+            No necesitas cuenta en CJ ni en AliExpress: cuando vendes en Retador, Retador cobra al comprador y compra el producto al proveedor por ti.
           </Alert>
         </>
       )}

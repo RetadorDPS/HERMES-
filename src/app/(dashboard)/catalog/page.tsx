@@ -38,7 +38,7 @@ export default async function CatalogPage() {
     const subtitle =
       catalog.stats.real > 0
         ? `${catalog.stats.total} productos de proveedor listos para importar · precios con tu regla de margen`
-        : `${catalog.stats.total} productos de muestra (las claves de la plataforma activan el catálogo real) · precios con tu regla de margen`;
+        : `${catalog.stats.total} productos de ejemplo · precios con tu regla de margen`;
 
     return (
       <>

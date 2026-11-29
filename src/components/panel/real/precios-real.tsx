@@ -97,8 +97,8 @@ export function PreciosReal() {
       tour="screen:pricing"
     >
       <Alert variant="info" title="Cómo se calcula el precio de venta">
-        <code className="rounded bg-black/30 px-1">precio = costo × (1 + markup%) + fee fijo (+ envío)</code>, con suelo de beneficio mínimo, límites mínimo y
-        máximo y redondeo a <code className="rounded bg-black/30 px-1">x,99</code>. Solo una regla puede ser la predeterminada.
+        Precio = coste × (1 + tu margen %) + una cantidad fija (y el envío, si lo marcas), sin bajar nunca de tu beneficio mínimo, dentro de tus
+        límites y redondeado (por ejemplo, a ,99). Se aplica tu regla predeterminada a todos los productos.
       </Alert>
 
       <div className="flex items-center justify-between gap-2">
@@ -133,10 +133,10 @@ export function PreciosReal() {
                   <Input id="nombre" value={edicion.name} onChange={(e) => setEdicion({ ...edicion, name: e.target.value })} placeholder="Ej.: Regla general 40 %" />
                 </Campo>
               </div>
-              <Campo id="markup" etiqueta="Markup (%)" ayuda="Sobre el coste">
+              <Campo id="markup" etiqueta="Margen (%)" ayuda="Sobre el coste">
                 <Input id="markup" inputMode="decimal" value={String(edicion.markupPct)} onChange={(e) => setEdicion({ ...edicion, markupPct: aNumero(e.target.value) })} />
               </Campo>
-              <Campo id="fee" etiqueta="Fee fijo (€)">
+              <Campo id="fee" etiqueta="Cantidad fija (€)">
                 <Input id="fee" inputMode="decimal" value={String(edicion.fixedFee)} onChange={(e) => setEdicion({ ...edicion, fixedFee: aNumero(e.target.value) })} />
               </Campo>
               <Campo id="minprofit" etiqueta="Beneficio mínimo (€)">
@@ -150,9 +150,6 @@ export function PreciosReal() {
               </Campo>
               <Campo id="redondeo" etiqueta="Terminar en" ayuda="Ej.: 0,99">
                 <Input id="redondeo" inputMode="decimal" value={String(edicion.roundTo)} onChange={(e) => setEdicion({ ...edicion, roundTo: aNumero(e.target.value, 0.99) })} />
-              </Campo>
-              <Campo id="categoria" etiqueta="Solo para la categoría" ayuda="Vacío = todas">
-                <Input id="categoria" value={edicion.applyToCategory ?? ''} onChange={(e) => setEdicion({ ...edicion, applyToCategory: e.target.value || null })} />
               </Campo>
               <label className="flex items-center gap-2 text-[13px] sm:col-span-2">
                 <input type="checkbox" className="size-4 accent-indigo-500" checked={edicion.includeShipping} onChange={(e) => setEdicion({ ...edicion, includeShipping: e.target.checked })} />
@@ -184,13 +181,13 @@ export function PreciosReal() {
                 {r.name}
                 {r.isDefault && <Badge variant="default">Predeterminada</Badge>}
               </CardTitle>
-              <CardDescription>{r.applyToCategory ? `Categoría «${r.applyToCategory}»` : 'Todos los productos'}</CardDescription>
+              <CardDescription>{r.isDefault ? 'Se aplica a todos tus productos' : 'Guardada (no se aplica mientras no sea la predeterminada)'}</CardDescription>
             </CardHeader>
             <CardContent className="space-y-3 text-[12px]">
               <dl className="space-y-1.5">
                 {[
-                  ['Markup', `+${r.markupPct.toFixed(0)}%`],
-                  ['Fee fijo', formatCurrency(r.fixedFee)],
+                  ['Margen', `+${r.markupPct.toFixed(0)}%`],
+                  ['Cantidad fija', formatCurrency(r.fixedFee)],
                   ['Beneficio mínimo', formatCurrency(r.minProfit)],
                   ['Límites', `${r.minPrice !== null ? formatCurrency(r.minPrice) : '—'} / ${r.maxPrice !== null ? formatCurrency(r.maxPrice) : 'sin tope'}`],
                   ['Incluye envío', r.includeShipping ? 'Sí' : 'No'],

@@ -40,7 +40,7 @@ export function LoginSupabase() {
 
   const verDemo = () => {
     entrarDemo();
-    router.push('/dashboard');
+    router.push('/catalog');
   };
 
   return (

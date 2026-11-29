@@ -266,11 +266,10 @@ export function CatalogBrowser({ initial, credentials, isAdmin, ruleName, totalC
     <div className="space-y-5">
       {/* Aviso honesto: de dónde salen los datos que se están viendo */}
       {sampleOnly ? (
-        <Alert variant="info" title="Catálogo de muestra cargado · listo para las claves reales">
+        <Alert variant="info" title="Catálogo de ejemplo">
           <p>
-            {totalCatalog} productos de ejemplo con precios y envíos realistas para que explores el flujo completo. <span className="font-medium">Ningún
-            usuario necesita pegar claves</span>: en cuanto el operador guarde las de la plataforma (CJ y AliExpress), este escaparate se llenará solo
-            con productos reales.
+            {totalCatalog} productos de ejemplo con precios y envíos realistas para que veas cómo funciona. Con tu cuenta (gratis) verás el catálogo real
+            de CJ y AliExpress y podrás buscar cualquier producto.
           </p>
           {isAdmin && (
             <p className="mt-1">

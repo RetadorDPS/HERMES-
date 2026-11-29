@@ -106,7 +106,7 @@ export function MonitorReal() {
 
           {repasoParado && (
             <Alert variant="warning" title="Hace tiempo que no se revisa el proveedor">
-              {horasSinRepaso === null ? 'Todavía no se ha hecho ningún repaso de tus productos.' : `El último repaso fue ${formatRelative(m.ultimoRepaso)}.`} Debería hacerse solo cada pocas horas. Si no se arregla solo, avisa al administrador.
+              {horasSinRepaso === null ? 'Todavía no se ha hecho ningún repaso de tus productos.' : `El último repaso fue ${formatRelative(m.ultimoRepaso)}.`} Se hace solo cada pocas horas; si ves este aviso, se volverá a intentar automáticamente.
             </Alert>
           )}
 

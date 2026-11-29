@@ -23,19 +23,20 @@ import {
 import { VERSION_ETIQUETA } from '@/lib/version';
 import { cn } from '@/lib/utils';
 import { useSesion } from '@/components/auth/sesion';
+import { obtenerPerfil } from '@/lib/real/datos';
 
 const NAV = [
-  { href: '/dashboard', label: 'Dashboard', icon: Gauge, hint: 'KPIs y estado general' },
-  { href: '/catalog', label: 'Catálogo', icon: Compass, hint: 'Escaparate listo para importar', badge: 'NUEVO' },
-  { href: '/import', label: 'Importar por URL', icon: Download, hint: 'AliExpress · CJ', highlight: true },
+  { href: '/dashboard', label: 'Resumen', icon: Gauge, hint: 'Cómo va tu negocio' },
+  { href: '/catalog', label: 'Catálogo', icon: Compass, hint: 'Busca y elige productos para vender' },
+  { href: '/import', label: 'Importar por enlace', icon: Download, hint: 'Pega un enlace de AliExpress o CJ' },
   { href: '/products', label: 'Productos', icon: Package, hint: 'Tus productos publicados' },
-  { href: '/orders', label: 'Pedidos', icon: Truck, hint: 'Compras y seguimiento' },
-  { href: '/monitor', label: 'Monitor de sync', icon: RefreshCw, hint: 'Vigilancia de precios y stock' },
-  { href: '/suppliers', label: 'Proveedores y APIs', icon: Factory, hint: 'AliExpress · CJ' },
-  { href: '/billing', label: 'Facturación', icon: CreditCard, hint: 'Plan y créditos' },
+  { href: '/orders', label: 'Pedidos', icon: Truck, hint: 'Tus ventas y su dinero' },
+  { href: '/monitor', label: 'Vigilancia', icon: RefreshCw, hint: 'Precio y existencias de lo publicado' },
+  { href: '/suppliers', label: 'Proveedores', icon: Factory, hint: 'AliExpress y CJ' },
+  { href: '/billing', label: 'Facturación', icon: CreditCard, hint: 'Tu plan' },
   { href: '/stores', label: 'Tiendas', icon: Link2, hint: 'Dónde publicas' },
   { href: '/pricing', label: 'Precios y márgenes', icon: Boxes, hint: 'Reglas de beneficio' },
-  { href: '/setup', label: 'Puesta en marcha', icon: Rocket },
+  { href: '/setup', label: 'Primeros pasos', icon: Rocket, hint: 'Lo que te queda para empezar' },
   { href: '/settings', label: 'Configuración', icon: Settings, hint: 'Tu cuenta y preferencias' },
   { href: '/admin', label: 'Administración', icon: ShieldCheck, hint: 'Sólo operadores', adminOnly: true },
 ];
@@ -116,8 +117,25 @@ export function Sidebar({ mode, isAdmin = false }: { mode: 'demo' | 'postgres'; 
   const { activo, modo: modoSesion, sesion } = useSesion();
   const real = activo && modoSesion === 'real' && Boolean(sesion);
   const modoEfectivo: 'demo' | 'postgres' = real ? 'postgres' : mode;
-  // En la versión estática el enlace de administración se muestra siempre en modo real; la propia pantalla comprueba el rol
-  const items = NAV.filter((item) => !('adminOnly' in item && item.adminOnly) || isAdmin || real);
+  // Con una cuenta real, «Administración» solo sale si el perfil es de administrador (la propia pantalla vuelve a comprobarlo)
+  const [adminReal, setAdminReal] = useState(false);
+  const idSesion = sesion?.user?.id ?? null;
+  useEffect(() => {
+    if (!real || !idSesion) {
+      setAdminReal(false);
+      return;
+    }
+    let vivo = true;
+    obtenerPerfil()
+      .then((c) => vivo && setAdminReal(c.perfil?.role === 'ADMIN'))
+      .catch(() => vivo && setAdminReal(false));
+    return () => {
+      vivo = false;
+    };
+  }, [real, idSesion]);
+  // En la demostración (sin cuenta) solo se enseña el catálogo de ejemplo: el resto necesita una cuenta
+  const demo = activo && modoSesion === 'demo';
+  const items = demo ? NAV.filter((item) => item.href === '/catalog') : NAV.filter((item) => !('adminOnly' in item && item.adminOnly) || (real ? adminReal : isAdmin));
   const pathname = usePathname();
   const [abierto, setAbierto] = useState(false);
 

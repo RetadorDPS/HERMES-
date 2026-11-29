@@ -14,6 +14,7 @@ import { Loader2, PlayCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useSesion } from '@/components/auth/sesion';
 import { estadoPlan } from '@/lib/real/plan';
+import { sinBase } from '@/lib/ruta';
 import { PanelReal } from './panel-real';
 
 export function GuardiaPanel({ children }: { children: ReactNode }) {
@@ -67,7 +68,31 @@ export function GuardiaPanel({ children }: { children: ReactNode }) {
             Entrar con mi cuenta
           </Button>
         </div>
-        {children}
+        {sinBase(ruta ?? '/').replace(/\/+$/, '') === '/catalog' ? (
+          children
+        ) : (
+          <div className="glass-card mx-auto mt-10 max-w-md p-6 text-center">
+            <h1 className="text-lg font-semibold">En la demostración se ve el catálogo</h1>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Para importar productos, publicarlos en tu tienda de Retador y ver tus ventas, crea tu cuenta: es gratis y no necesitas tarjeta.
+            </p>
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
+              <Button size="sm" onClick={() => router.push('/catalog')}>
+                Ver el catálogo de ejemplo
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  salirDemo();
+                  router.push('/register');
+                }}
+              >
+                Crear mi cuenta
+              </Button>
+            </div>
+          </div>
+        )}
       </>
     );
   }

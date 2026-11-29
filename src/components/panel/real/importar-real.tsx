@@ -144,7 +144,7 @@ export function ImportarReal() {
 
           {trabajando && (
             <Alert variant="info" title={`Leyendo el producto${proveedorLeido ? ` en ${NOMBRE_PROVEEDOR[proveedorLeido]}` : ''}…`}>
-              Puede tardar hasta 20 segundos: se piden los datos con pocas llamadas, una a una, para no saturar al proveedor. No cierres esta pantalla.
+              Puede tardar hasta 20 segundos. No cierres esta pantalla.
             </Alert>
           )}
         </CardContent>
@@ -160,7 +160,7 @@ export function ImportarReal() {
         <div className="space-y-3">
           <Alert variant="success" title={resultado.yaEstaba && resultado.llamadas === 0 ? 'Ya lo teníamos' : resultado.yaEstaba ? 'Ficha actualizada' : 'Producto importado'}>
             <p>
-              {resultado.mensaje} {resultado.llamadas > 0 ? `Se usaron ${resultado.llamadas} ${resultado.llamadas === 1 ? 'llamada' : 'llamadas'} a ${NOMBRE_PROVEEDOR[resultado.proveedor]}.` : ''}
+              {resultado.mensaje}
             </p>
             {resultado.avisos.length > 0 && (
               <ul className="mt-1 list-disc space-y-0.5 pl-5">

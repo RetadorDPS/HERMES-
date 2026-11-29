@@ -52,15 +52,14 @@ export default async function LoginPage({
             <span className="bg-gradient-to-r from-indigo-300 to-cyan-300 bg-clip-text text-transparent">en piloto automático</span>
           </h2>
           <p className="mt-4 max-w-md text-sm leading-relaxed text-muted-foreground">
-            Importa productos de AliExpress, Amazon o CJ, sincroniza precios y stock cada hora con tu Shopify o WooCommerce, y gestiona los pedidos
-            y el fulfillment desde un único panel.
+            Importa productos de CJ y AliExpress, fija tu margen y publícalos en tu tienda de Retador. Vigilamos precios y existencias por ti.
           </p>
           <ul className="mt-7 space-y-3 text-sm">
             {[
-              'Importador por URL con variantes, fotos HD, reseñas y envíos',
-              'Workers 24/7: re-escaneo, recálculo de margen y “Agotado” automático',
-              'Conexión directa con Shopify Admin API y WooCommerce REST',
-              'Monitor de pedidos con compra automática al proveedor y tracking',
+              'Importa por enlace con variantes, fotos, opiniones y envíos',
+              'Vigilancia 24/7 del coste y las existencias del proveedor',
+              'Publica en tu tienda de Retador viendo lo que te queda de cada venta',
+              'Retador cobra al comprador y paga al proveedor',
             ].map((item) => (
               <li key={item} className="flex items-start gap-2.5 text-muted-foreground">
                 <span className="mt-1 grid size-4 shrink-0 place-items-center rounded-full bg-emerald-500/15 text-[9px] text-emerald-400">✓</span>
@@ -68,12 +67,6 @@ export default async function LoginPage({
               </li>
             ))}
           </ul>
-          <div className="mt-8 flex flex-wrap gap-2 text-[11px] text-muted-foreground">
-            <span className="rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1">Next.js 14 · App Router</span>
-            <span className="rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1">PostgreSQL · Prisma</span>
-            <span className="rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1">BullMQ · Redis</span>
-            <span className="rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1">FastAPI · Playwright</span>
-          </div>
         </section>
 
         <LoginForm

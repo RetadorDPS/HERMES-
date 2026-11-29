@@ -11,14 +11,14 @@ import { Input, Label } from '@/components/ui/input';
 import { useSesion } from '@/components/auth/sesion';
 import { guardarPerfil, obtenerClientes, obtenerPerfil, obtenerResumen, type Perfil } from '@/lib/real/datos';
 import { cn, formatRelative } from '@/lib/utils';
+import { estadoPlan } from '@/lib/real/plan';
+import { obtenerTiendaRetador } from '@/lib/real/retador';
 import { PantallaReal, useCarga } from './comun';
 import { ProveedoresAdmin } from './proveedores-admin';
 
 const ALERTAS: { clave: keyof Perfil['alertas']; titulo: string; texto: string }[] = [
-  { clave: 'sync', titulo: 'Fallos de sincronización', texto: 'Un producto no se pudo actualizar en la tienda tras varios intentos.' },
-  { clave: 'stock', titulo: 'Cambios de stock', texto: 'Un producto se agotó en el proveedor o volvió a tener existencias.' },
-  { clave: 'webhooks', titulo: 'Avisos de tiendas con firma inválida', texto: 'Una tienda envió un aviso sin la firma correcta.' },
-  { clave: 'billing', titulo: 'Problemas de pago', texto: 'Un cobro de tu suscripción ha fallado.' },
+  { clave: 'sync', titulo: 'Fallos al actualizar tu tienda', texto: 'Un producto no se pudo actualizar en tu tienda tras varios intentos.' },
+  { clave: 'stock', titulo: 'Cambios de existencias', texto: 'Un producto se agotó en el proveedor o volvió a tener existencias.' },
   { clave: 'onboarding', titulo: 'Primeros pasos', texto: 'Correo de bienvenida y un único recordatorio si quedan pasos por dar.' },
 ];
 
@@ -167,10 +167,10 @@ export function AdminReal() {
   }, [esAdmin, recargar]);
 
   return (
-    <PantallaReal titulo="Administración de la plataforma" subtitulo="Solo para el operador del servicio" cargando={c1 || cargando} error={e1 || error} alRecargar={recargar} tour="screen:admin">
+    <PantallaReal titulo="Administración" subtitulo="Solo para el equipo de DropshipPilot" cargando={c1 || cargando} error={e1 || error} alRecargar={recargar} tour="screen:admin">
       {!esAdmin ? (
-        <Alert variant="warning" title="Esta sección es solo para el administrador">
-          Tu cuenta no tiene el rol de operador. Si eres el propietario del servicio, el rol se concede desde la base de datos.
+        <Alert variant="warning" title="Esta sección no está disponible en tu cuenta">
+          Es solo para el equipo de DropshipPilot. Todo lo que necesitas para vender está en el menú.
         </Alert>
       ) : (
         <div className="space-y-3">
@@ -206,24 +206,22 @@ export function AdminReal() {
 
 export function PuestaEnMarchaReal() {
   const { datos, error, cargando, recargar } = useCarga(async () => {
-    const [r, cuenta] = await Promise.all([obtenerResumen(), obtenerPerfil()]);
-    return { r, cuenta };
+    const [r, cuenta, plan, tienda] = await Promise.all([obtenerResumen(), obtenerPerfil(), estadoPlan(), obtenerTiendaRetador().catch(() => null)]);
+    return { r, cuenta, plan, vinculada: tienda?.status === 'CONNECTED' };
   });
   const r = datos?.r;
+  // Pasos del vendedor para empezar a vender (nada de servicios internos)
   const filas = r
     ? [
-        { ok: true, titulo: 'Base de datos', texto: 'Tus datos están guardados y solo los ves tú.' },
         { ok: Boolean(datos?.cuenta.perfil), titulo: 'Tu cuenta', texto: datos?.cuenta.perfil?.email ?? '' },
-        { ok: r.reglas > 0, titulo: 'Regla de margen', texto: r.reglas > 0 ? `${r.reglas} regla(s) definida(s).`  : 'Crea una en Precios y márgenes.', href: '/pricing' },
-        { ok: r.cuentasProveedor > 0 || r.catalogo > 0, titulo: 'Proveedores', texto: 'Se conectarán CJ y AliExpress con sus APIs oficiales (siguiente fase).', href: '/suppliers' },
-        { ok: r.tiendas > 0, titulo: 'Tiendas', texto: r.tiendas > 0 ? `${r.tiendas} conectada(s).` : 'Shopify o WooCommerce (siguiente fase).', href: '/stores' },
-        { ok: r.productos > 0, titulo: 'Productos', texto: r.productos > 0 ? `${r.productos} importado(s).` : 'Se importarán desde el catálogo o por enlace.', href: '/catalog' },
-        { ok: false, titulo: 'Cobros', texto: 'Stripe o Lemon Squeezy: pendiente de configurar.', href: '/billing' },
-        { ok: false, titulo: 'Correo de salida', texto: 'Resend o Brevo: pendiente de configurar.' },
+        { ok: Boolean(datos?.plan?.elegido), titulo: 'Elige tu plan', texto: datos?.plan?.elegido ? 'Plan elegido.' : 'Empieza gratis y cambia cuando quieras.', href: '/billing' },
+        { ok: Boolean(datos?.vinculada), titulo: 'Vincula tu cuenta de Retador', texto: datos?.vinculada ? 'Tu tienda de Retador está vinculada.' : 'Hace falta para publicar tus productos.', href: '/stores' },
+        { ok: r.reglas > 0, titulo: 'Tu regla de margen', texto: r.reglas > 0 ? 'Tienes tu propia regla de precio.' : 'Opcional: si no creas una, se usa la de 40 % de margen.', href: '/pricing' },
+        { ok: r.productos > 0, titulo: 'Publica tu primer producto', texto: r.productos > 0 ? `Tienes ${r.productos} ${r.productos === 1 ? 'producto publicado' : 'productos publicados'}.` : 'Busca en el catálogo o pega el enlace de un producto.', href: '/catalog' },
       ]
     : [];
   return (
-    <PantallaReal titulo="Puesta en marcha" subtitulo="Qué está conectado y qué falta" cargando={cargando} error={error} alRecargar={recargar} tour="screen:setup">
+    <PantallaReal titulo="Primeros pasos" subtitulo="Lo que te queda para empezar a vender" cargando={cargando} error={error} alRecargar={recargar} tour="screen:setup">
       <div className="grid gap-2 md:grid-cols-2">
         {filas.map((f) => {
           const contenido = (

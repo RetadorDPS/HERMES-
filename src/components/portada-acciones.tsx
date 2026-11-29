@@ -53,7 +53,7 @@ export function PortadaAcciones() {
           size="lg"
           onClick={() => {
             entrarDemo();
-            router.push('/dashboard');
+            router.push('/catalog');
           }}
         >
           Ver la demostración

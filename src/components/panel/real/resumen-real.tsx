@@ -7,24 +7,28 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { KpiCard } from '@/components/dashboard/kpi-card';
 import { obtenerPerfil, obtenerResumen } from '@/lib/real/datos';
+import { estadoPlan } from '@/lib/real/plan';
+import { obtenerTiendaRetador } from '@/lib/real/retador';
 import { cn, formatCurrency, formatNumber } from '@/lib/utils';
 import { PantallaReal, useCarga } from './comun';
 
+/** Nombre del plan tal como lo ve el vendedor (los códigos internos no se enseñan). */
+const NOMBRE_PLAN: Record<string, string> = { TRIAL: 'Prueba', STARTER: 'Starter', PRO: 'Pro', ENTERPRISE: 'A medida' };
+
 export function ResumenReal() {
   const { datos, error, cargando, recargar } = useCarga(async () => {
-    const [resumen, cuenta] = await Promise.all([obtenerResumen(), obtenerPerfil()]);
-    return { resumen, ...cuenta };
+    const [resumen, cuenta, plan, tienda] = await Promise.all([obtenerResumen(), obtenerPerfil(), estadoPlan(), obtenerTiendaRetador().catch(() => null)]);
+    return { resumen, ...cuenta, plan, vinculada: tienda?.status === 'CONNECTED' };
   });
   const r = datos?.resumen;
-  const suscripcion = datos?.suscripcion;
+  const nombrePlan = datos?.plan ? NOMBRE_PLAN[datos.plan.plan] ?? datos.plan.plan : null;
   const nombre = datos?.perfil?.name || datos?.perfil?.email?.split('@')[0] || '';
 
   const pasos = r
     ? [
-        { hecho: r.reglas > 0, titulo: 'Fija tu regla de margen', texto: 'Decide cuánto ganas por producto.', href: '/pricing' },
-        { hecho: r.cuentasProveedor > 0 || r.catalogo > 0, titulo: 'Conecta un proveedor', texto: 'CJ o AliExpress: de ahí salen los productos.', href: '/suppliers' },
-        { hecho: r.tiendas > 0, titulo: 'Conecta tu tienda', texto: 'Shopify o WooCommerce.', href: '/stores' },
-        { hecho: r.productos > 0, titulo: 'Importa tu primer producto', texto: 'Del catálogo o pegando un enlace.', href: '/catalog' },
+        { hecho: Boolean(datos?.vinculada), titulo: 'Vincula tu cuenta de Retador', texto: 'Hace falta para publicar en tu tienda.', href: '/stores' },
+        { hecho: r.reglas > 0, titulo: 'Fija tu regla de margen', texto: 'Opcional: si no, se usa la de 40 % de margen.', href: '/pricing' },
+        { hecho: r.productos > 0, titulo: 'Publica tu primer producto', texto: 'Busca en el catálogo o pega un enlace de AliExpress o CJ.', href: '/catalog' },
       ]
     : [];
   const completados = pasos.filter((p) => p.hecho).length;
@@ -41,14 +45,14 @@ export function ResumenReal() {
       {r && (
         <>
           {r.tiendasConError > 0 && (
-            <Alert variant="danger" title={`${r.tiendasConError} tienda(s) con error de conexión`}>
-              Revisa las credenciales en <Link className="underline" href="/stores">Tiendas</Link>.
+            <Alert variant="danger" title="Tu vinculación con Retador necesita atención">
+              Revísala en <Link className="underline" href="/stores">Tiendas</Link>: mientras tanto tus productos no se actualizan desde aquí.
             </Alert>
           )}
 
           <section className="grid grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-4">
             <KpiCard label="Productos" value={formatNumber(r.productos)} sub={`${formatNumber(r.productosAgotados)} agotados`} icon={Boxes} accent="sky" />
-            <KpiCard label="Tiendas" value={formatNumber(r.tiendas)} sub={r.tiendasConError ? `${r.tiendasConError} con error` : 'conectadas'} icon={Link2} accent="indigo" />
+            <KpiCard label="Retador" value={datos?.vinculada ? 'Vinculada' : 'Sin vincular'} sub={r.tiendasConError ? 'necesita atención' : datos?.vinculada ? 'lista para publicar' : 'vincúlala en Tiendas'} icon={Link2} accent="indigo" />
             <KpiCard label="Pedidos pendientes" value={formatNumber(r.pedidosPendientes)} sub={`${formatNumber(r.sinPreparar)} sin preparar`} icon={Truck} accent="amber" />
             <KpiCard label="Beneficio acumulado" value={formatCurrency(r.beneficio)} sub={`${formatCurrency(r.ingresos)} vendidos`} icon={TrendingUp} accent="emerald" />
           </section>
@@ -89,32 +93,14 @@ export function ResumenReal() {
                   <CreditCard className="size-4 text-indigo-300" />
                   Tu plan
                 </CardTitle>
-                <CardDescription>{suscripcion ? `Plan ${suscripcion.plan}` : 'Sin suscripción'}</CardDescription>
+                <CardDescription>{nombrePlan ? `Plan ${nombrePlan}` : 'Plan sin elegir'}</CardDescription>
               </CardHeader>
               <CardContent className="space-y-3 text-[12.5px]">
-                {suscripcion ? (
-                  <>
-                    <div>
-                      <div className="mb-1 flex justify-between text-muted-foreground">
-                        <span>Créditos del mes</span>
-                        <span className="tabular-nums">
-                          {formatNumber(suscripcion.creditsUsed)} / {formatNumber(suscripcion.creditsLimit)}
-                        </span>
-                      </div>
-                      <div className="h-1.5 overflow-hidden rounded-full bg-white/[0.08]">
-                        <div
-                          className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-sky-500"
-                          style={{ width: `${Math.min(100, (suscripcion.creditsUsed / Math.max(1, suscripcion.creditsLimit)) * 100)}%` }}
-                        />
-                      </div>
-                    </div>
-                    <p className="text-muted-foreground">Estado: {suscripcion.status === 'TRIALING' ? 'periodo de prueba' : suscripcion.status.toLowerCase()}</p>
-                  </>
-                ) : (
-                  <p className="text-muted-foreground">Todavía no se ha creado tu suscripción.</p>
-                )}
+                <p className="text-muted-foreground">
+                  {datos?.plan?.origen === 'RETADOR' ? 'Tu plan viene de Retador: es el mismo en las dos apps.' : 'Lo que te queda de tu plan se ve al buscar, añadir y publicar.'}
+                </p>
                 <Button asChild variant="outline" size="sm" className="w-full">
-                  <Link href="/billing">Ver planes</Link>
+                  <Link href="/billing">Ver tu plan</Link>
                 </Button>
               </CardContent>
             </Card>

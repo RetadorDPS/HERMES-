@@ -17,19 +17,19 @@ import { PortadaAcciones } from '@/components/portada-acciones';
 export const metadata = { title: 'Dropshipping en piloto automático' };
 
 const PASOS = [
-  { n: 1, titulo: 'Elige o importa', texto: 'Del catálogo listo o pegando el enlace de un producto.' },
+  { n: 1, titulo: 'Elige o importa', texto: 'Busca en CJ y AliExpress o pega el enlace de un producto.' },
   { n: 2, titulo: 'Fija tu margen', texto: 'Una regla de precio y el sistema calcula el precio final.' },
-  { n: 3, titulo: 'Publica en tu tienda', texto: 'Shopify o WooCommerce, con variantes y fotos.' },
-  { n: 4, titulo: 'Déjalo funcionando', texto: 'Vigila precios y stock y gestiona los pedidos.' },
+  { n: 3, titulo: 'Publica en Retador', texto: 'Con variantes y fotos, viendo antes lo que te queda de cada venta.' },
+  { n: 4, titulo: 'Déjalo funcionando', texto: 'Vigilamos el coste y las existencias del proveedor y tu tienda se actualiza.' },
 ];
 
 const FUNCIONES = [
   { icon: Compass, titulo: 'Catálogo listo para importar', texto: 'Escaparate con categorías, búsqueda y filtros. Cada tarjeta muestra tu precio final y tu beneficio.' },
   { icon: Download, titulo: 'Importador por enlace', texto: 'Pega la dirección de un producto y se traen variantes, fotos, envíos y reseñas.' },
-  { icon: Layers, titulo: 'Reglas de margen', texto: 'Porcentaje, tarifa fija, beneficio mínimo y redondeo, por categoría si quieres.' },
-  { icon: RefreshCw, titulo: 'Vigilancia de precio y stock', texto: 'Si el proveedor cambia el coste o se agota, el precio o la publicación se ajustan.' },
-  { icon: Truck, titulo: 'Pedidos y seguimiento', texto: 'Del pedido de tu tienda al proveedor, con el número de seguimiento de vuelta al cliente.' },
-  { icon: Link2, titulo: 'Varias tiendas', texto: 'Conecta Shopify y WooCommerce y gestiona todo desde un solo panel.' },
+  { icon: Layers, titulo: 'Reglas de margen', texto: 'Porcentaje, tarifa fija, beneficio mínimo y redondeo.' },
+  { icon: RefreshCw, titulo: 'Vigilancia de precio y stock', texto: 'Si el proveedor cambia el coste o se agota, tu tienda se actualiza; si el precio deja de valer, el producto se pausa.' },
+  { icon: Truck, titulo: 'Pedidos y dinero', texto: 'Retador cobra al comprador y paga al proveedor; aquí ves cada venta y lo que te queda.' },
+  { icon: Link2, titulo: 'Unido a Retador', texto: 'Vinculas tu cuenta de Retador una vez y publicas en tu tienda desde aquí.' },
 ];
 
 export default function Portada() {
@@ -66,7 +66,7 @@ export default function Portada() {
           <div>
             <span className="inline-flex items-center gap-2 rounded-full border border-amber-400/25 bg-amber-400/[0.08] px-3 py-1 text-[11px] font-medium text-amber-200">
               <span className="size-1.5 rounded-full bg-amber-300" />
-              Vista previa · demostración con datos de ejemplo
+              CJ y AliExpress · vende en Retador
             </span>
             <h1 className="mt-4 text-3xl font-semibold leading-tight tracking-tight sm:text-5xl">
               Tu negocio de dropshipping,
@@ -74,7 +74,7 @@ export default function Portada() {
               <span className="bg-gradient-to-r from-indigo-300 to-cyan-300 bg-clip-text text-transparent">en piloto automático</span>
             </h1>
             <p className="mt-4 max-w-xl text-[15px] leading-relaxed text-muted-foreground">
-              Importa productos de CJ y AliExpress, fija tu margen, vigila precios y stock y gestiona los pedidos de tus tiendas desde un único panel,
+              Importa productos de CJ y AliExpress, fija tu margen y publícalos en tu tienda de Retador. Vigilamos precios y existencias por ti,
               en español.
             </p>
             <PortadaAcciones />

@@ -5,7 +5,7 @@ import { signOut } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import { useSesion } from '@/components/auth/sesion';
 import Link from 'next/link';
-import { ChevronDown, CreditCard, LifeBuoy, LogOut, Settings, UserRound } from 'lucide-react';
+import { ChevronDown, CreditCard, LogOut, Settings, UserRound } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 /**
@@ -32,8 +32,8 @@ export function UserMenu({ authEnabled }: { authEnabled: boolean }) {
 
   const items = [
     { href: '/settings', label: 'Ajustes de la cuenta', icon: UserRound },
-    { href: '/pricing', label: 'Plan y márgenes', icon: CreditCard },
-    { href: '/settings', label: 'Ayuda y diagnóstico', icon: LifeBuoy },
+    { href: '/billing', label: 'Tu plan', icon: CreditCard },
+    { href: '/pricing', label: 'Precios y márgenes', icon: Settings },
   ];
 
   return (
@@ -54,7 +54,7 @@ export function UserMenu({ authEnabled }: { authEnabled: boolean }) {
           <div className="border-b border-white/[0.06] px-3 py-2.5">
             <p className="truncate text-[12.5px] font-medium">{etiqueta}</p>
             <p className="truncate text-[11px] text-muted-foreground">
-              {real ? email : demoEstatica ? 'Demostración · datos de ejemplo' : authEnabled ? 'Sesión iniciada con NextAuth' : 'AUTH_ENABLED=false · sin sesión'}
+              {real ? email : demoEstatica ? 'Demostración · datos de ejemplo' : authEnabled ? 'Sesión iniciada' : 'Sin sesión'}
             </p>
           </div>
 

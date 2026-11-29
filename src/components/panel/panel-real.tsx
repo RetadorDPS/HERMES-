@@ -6,7 +6,9 @@
  * viene construida con los datos de ejemplo y aquí se sustituye por la real.
  */
 import { usePathname } from 'next/navigation';
-import { Shield } from 'lucide-react';
+import Link from 'next/link';
+import { Compass } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { sinBase } from '@/lib/ruta';
 import { CatalogoReal } from './real/catalogo-real';
 import { AdminReal, AjustesReal, PuestaEnMarchaReal } from './real/cuenta-real';
@@ -17,7 +19,6 @@ import { ProductosReal, TiendasReal } from './real/listados-real';
 import { PedidosReal } from './real/pedidos-real';
 import { PreciosReal } from './real/precios-real';
 import { ProveedoresReal } from './real/proveedores-real';
-import { Proximamente } from './real/proximamente';
 import { ResumenReal } from './real/resumen-real';
 
 export function PanelReal() {
@@ -37,18 +38,16 @@ export function PanelReal() {
   if (ruta === '/import') return <ImportarReal />;
   if (ruta === '/monitor') return <MonitorReal />;
   if (ruta === '/suppliers') return <ProveedoresReal />;
-  if (ruta === '/proxies')
-    return (
-      <Proximamente
-        titulo="Proxies y anti-bot"
-        subtitulo="Extracción sin bloqueos"
-        icono={Shield}
-        queHara={['Validar proxies residenciales.', 'Rotar el pool para leer páginas de proveedores.']}
-        queFalta="Con las APIs oficiales de CJ y AliExpress probablemente no hará falta. Se decidirá cuando se conecten los proveedores."
-      />
-    );
-
+  // Cualquier otra dirección (por ejemplo una antigua) no enseña pantallas a medio hacer: ofrece volver al resumen o al catálogo
   return (
-    <Proximamente titulo="Sección en preparación" subtitulo="Todavía no está conectada" icono={Shield} queHara={['Esta pantalla se conectará con tus datos reales.']} queFalta="Estamos conectando las pantallas una a una." />
+    <div className="glass-card mx-auto mt-10 max-w-md p-6 text-center">
+      <Compass className="mx-auto size-8 text-indigo-300" />
+      <h1 className="mt-3 text-lg font-semibold">Esta página no existe</h1>
+      <p className="mt-1 text-sm text-muted-foreground">Puede que el enlace sea antiguo. Vuelve al resumen o al catálogo para seguir.</p>
+      <div className="mt-4 flex justify-center gap-2">
+        <Button asChild size="sm"><Link href="/dashboard">Ir al resumen</Link></Button>
+        <Button asChild size="sm" variant="outline"><Link href="/catalog">Ver el catálogo</Link></Button>
+      </div>
+    </div>
   );
 }

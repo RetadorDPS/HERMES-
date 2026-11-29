@@ -177,9 +177,13 @@ export function FichaProveedor({ itemId, onClose }: { itemId: string | null; onC
     const avisosProveedor: string[] = (Array.isArray(data.informe) ? data.informe : []).flatMap((i: any) => (Array.isArray(i?.avisos) ? i.avisos.map(String) : []));
     let extraTexto = '';
     if (fallos.length) {
-      extraTexto = ` Motivo: ${fallos[0]}.`;
-      if (/api.?key|clave|token|unauthori|expired|invalid/i.test(fallos[0])) extraTexto += ' Parece un problema de la clave: mira «Proveedores y APIs» y pulsa «Probar».';
-      else if (/too many|limit|frequen/i.test(fallos[0])) extraTexto += ' El proveedor limita las llamadas: espera un minuto y vuelve a intentarlo.';
+      // El motivo técnico del proveedor (claves, códigos en inglés) solo lo ve el administrador; el vendedor recibe una explicación clara
+      const deAcceso = /api.?key|clave|token|unauthori|expired|invalid|sign/i.test(fallos[0]);
+      const deLimite = /too many|limit|frequen/i.test(fallos[0]);
+      if (esAdmin) extraTexto = ` Motivo: ${fallos[0]}.${deAcceso ? ' Revisa la clave del proveedor en Administración.' : ''}`;
+      else if (deAcceso) extraTexto = ' El proveedor no responde ahora mismo. Inténtalo más tarde; no se ha gastado nada de tu plan.';
+      else extraTexto = ` Motivo: ${fallos[0]}.`;
+      if (deLimite) extraTexto += ' El proveedor limita las consultas: espera un minuto y vuelve a intentarlo.';
     } else if (avisosProveedor.length) {
       extraTexto = ` Avisos del proveedor: ${avisosProveedor.slice(0, 2).join(' · ')}.`;
     }
@@ -324,7 +328,7 @@ export function FichaProveedor({ itemId, onClose }: { itemId: string | null; onC
                     </p>
                     {ficha?.precio?.pais && (
                       <p className="mt-1 text-[10.5px] leading-snug text-muted-foreground">
-                        Precio que cobra {nombreProveedor} por API (para {pais(ficha.precio.pais)}), consultado el {new Date(ficha.precio.consultado ?? ficha.actualizado).toLocaleDateString('es-ES')}. La app de {nombreProveedor} puede enseñar menos por ofertas personales (bienvenida, monedas, cupones): no cuentan para tu margen.
+                        Precio que cobra {nombreProveedor} para dropshipping (para {pais(ficha.precio.pais)}), consultado el {new Date(ficha.precio.consultado ?? ficha.actualizado).toLocaleDateString('es-ES')}. La app de {nombreProveedor} puede enseñar menos por ofertas personales (bienvenida, monedas, cupones): no cuentan para tu margen.
                       </p>
                     )}
                     {ficha?.precioSugeridoCj && (
@@ -772,7 +776,7 @@ interface UsoPlan {
 /** «Te quedan 12 este mes (3 hoy).» a partir del uso que informa el servidor; sin datos, no dice nada que no sepa. */
 function textoCupo(uso: UsoPlan | null, tipo: 'FICHA' | 'COTIZACION_ENVIO'): string {
   if (!uso) return '';
-  if (uso.ilimitado) return 'Administrador: sin límite de plan.';
+  if (uso.ilimitado) return 'Sin límite en tu cuenta.';
   const l = uso.limites[tipo];
   if (!l) return '';
   const hoy = Math.min(l.restanteDia, l.restanteVentana);

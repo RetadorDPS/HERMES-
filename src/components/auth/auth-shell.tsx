@@ -33,10 +33,10 @@ export function AuthShell({ title, subtitle, children, footer }: { title: string
           </h2>
           <ul className="mt-7 space-y-3 text-sm">
             {[
-              'Importa productos con APIs oficiales o scraping con proxies',
-              'Sincroniza precios y stock cada hora con Shopify y WooCommerce',
-              'Compra los pedidos al proveedor automáticamente',
-              'Panel único con KPIs, pedidos, envíos y logs de sincronización',
+              'Busca e importa productos de CJ y AliExpress con su ficha completa',
+              'Publica en tu tienda de Retador viendo lo que te queda de cada venta',
+              'Precio y existencias vigilados: si el proveedor cambia, tu tienda se actualiza',
+              'Retador cobra al comprador y paga al proveedor',
             ].map((item) => (
               <li key={item} className="flex items-start gap-2.5 text-muted-foreground">
                 <span className="mt-1 grid size-4 shrink-0 place-items-center rounded-full bg-emerald-500/15 text-[9px] text-emerald-400">✓</span>
@@ -46,7 +46,7 @@ export function AuthShell({ title, subtitle, children, footer }: { title: string
           </ul>
           <div className="mt-8 flex flex-wrap gap-2 text-[11px] text-muted-foreground">
             <span className="rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1">Cifrado AES-256</span>
-            <span className="rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1">Aislamiento por cliente</span>
+            <span className="rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1">Tus datos solo los ves tú</span>
             <span className="rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1">Cancela cuando quieras</span>
           </div>
         </section>

@@ -148,14 +148,6 @@ export function RetadorConexion() {
                   }
                 />
                 <Dato
-                  titulo="Tarifa de envío de Retador"
-                  valor={
-                    tienda.tarifas
-                      ? `${tienda.tarifas.hubUsdPorLibra.toFixed(2)} USD/lb`
-                      : "No informado"
-                  }
-                />
-                <Dato
                   titulo="Comisión de Retador"
                   valor={
                     tienda.tarifas
@@ -168,14 +160,6 @@ export function RetadorConexion() {
                   valor={
                     tienda.tarifas
                       ? `${tienda.tarifas.pasarelaPct}% + ${usd(tienda.tarifas.pasarelaFijaUsd)}${tienda.tarifas.pasarelaACargo === "comprador" ? " (la paga el comprador)" : tienda.tarifas.pasarelaACargo === "retador" ? " (la asume Retador)" : " (la pagas tú, sobre el total que paga el comprador)"}`
-                      : "No informado"
-                  }
-                />
-                <Dato
-                  titulo="Tránsito de Retador"
-                  valor={
-                    tienda.tarifas && tienda.tarifas.diasHubCuba[1] > 0
-                      ? `${tienda.tarifas.diasHubCuba[0]}–${tienda.tarifas.diasHubCuba[1]} días`
                       : "No informado"
                   }
                 />
