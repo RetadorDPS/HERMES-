@@ -7,7 +7,7 @@
  */
 import { Foto } from './foto';
 import { useCallback, useEffect, useState } from 'react';
-import { ExternalLink, Loader2, MessageSquareQuote, Pause, Pencil, Play, Trash2, TriangleAlert, Wand2 } from 'lucide-react';
+import { ExternalLink, Loader2, MessageSquareQuote, Pause, Pencil, Play, Trash2, TriangleAlert, Truck, Wand2 } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -16,6 +16,10 @@ import { Input } from '@/components/ui/input';
 import { llamarTienda, obtenerProductosRetador, type PrecioEnRiesgo, type ProductoRetador, type TiendaRetador, type VistaPrecioAuto } from '@/lib/real/retador';
 import { liquidacion } from '@/lib/retador/precios';
 import { cn } from '@/lib/utils';
+import { nombrePais, PAISES_PRINCIPALES } from '@/lib/paises';
+
+/** Países que se pueden marcar para el envío incluido: Cuba la primera (es donde más se usa) y los principales. */
+const PAISES_ENVIO_INCLUIDO = ['CU', ...PAISES_PRINCIPALES];
 
 const usd = (n: number) => `${n.toFixed(2)} USD`;
 
@@ -45,6 +49,8 @@ export function ProductosRetador({ tienda }: { tienda: TiendaRetador }) {
   const [ocupado, setOcupado] = useState<string | null>(null);
   // Vista previa del precio automático de un producto (qué precios saldrían con la regla) antes de activarlo
   const [autoVista, setAutoVista] = useState<{ id: string; datos: VistaPrecioAuto } | null>(null);
+  // Editor del envío incluido de un producto ya publicado (contrato 1.8)
+  const [incluido, setIncluido] = useState<{ id: string; paises: string[] } | null>(null);
 
   const cargar = useCallback(async () => {
     try {
@@ -309,6 +315,11 @@ export function ProductosRetador({ tienda }: { tienda: TiendaRetador }) {
                       {ocupado === `${p.id}:retirar` ? <Loader2 className="animate-spin" /> : <Pause />} Pausar
                     </Button>
                   )}
+                  {tienda.capacidades?.envio_incluido && p.status !== 'ARCHIVED' && (
+                    <Button size="sm" variant="outline" disabled={!!ocupado} onClick={() => setIncluido({ id: p.id, paises: p.envioIncluido })}>
+                      <Truck /> Envío incluido{p.envioIncluido.length ? ` (${p.envioIncluido.length})` : ''}
+                    </Button>
+                  )}
                   {tienda.resenasProveedor && p.status !== 'ARCHIVED' && (
                     <Button size="sm" variant="outline" disabled={!!ocupado} onClick={() => accion(p.id, 'opiniones', { accion: 'actualizar', resenas: true }, 'Opiniones del proveedor enviadas a Retador (se muestran como opiniones de CJ o AliExpress, no de compradores de Retador).')}>
                       {ocupado === `${p.id}:opiniones` ? <Loader2 className="animate-spin" /> : <MessageSquareQuote />} Enviar opiniones
@@ -327,6 +338,46 @@ export function ProductosRetador({ tienda }: { tienda: TiendaRetador }) {
                 </div>
               )}
               {editando !== p.id && p.status !== 'ARCHIVED' && <p className="text-[11px] text-muted-foreground">Pausar solo lo oculta del mercado (sigue en tu perfil de Retador). Eliminar lo quita de los dos sitios.</p>}
+              {incluido?.id === p.id && (
+                <div className="space-y-2 rounded-lg border border-white/[0.07] bg-white/[0.02] p-3 text-[12px]">
+                  <p className="font-medium">Envío incluido en tu precio</p>
+                  <p className="text-[11.5px] text-muted-foreground">
+                    En los países que marques, el comprador no paga envío aparte: sale de tu precio. Solo se puede con el envío ya cotizado a ese país y sin
+                    que pierdas dinero; si no, te dirá qué falta.
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {PAISES_ENVIO_INCLUIDO.map((c) => {
+                      const marcado = incluido.paises.includes(c);
+                      return (
+                        <button
+                          key={c}
+                          type="button"
+                          aria-pressed={marcado}
+                          onClick={() => setIncluido({ id: p.id, paises: marcado ? incluido.paises.filter((x) => x !== c) : [...incluido.paises, c] })}
+                          className={`rounded-full border px-2.5 py-1 text-[11.5px] ${marcado ? 'border-indigo-400/60 bg-indigo-500/20 text-indigo-100' : 'border-white/10 text-muted-foreground'}`}
+                        >
+                          {nombrePais(c)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      size="sm"
+                      disabled={!!ocupado}
+                      onClick={async () => {
+                        await accion(p.id, 'incluido', { accion: 'actualizar', envioIncluido: incluido.paises }, incluido.paises.length ? 'Envío incluido guardado en Retador.' : 'Ya no hay envío incluido: el comprador paga el envío aparte.');
+                        setIncluido(null);
+                      }}
+                    >
+                      {ocupado === `${p.id}:incluido` ? <Loader2 className="animate-spin" /> : null} Guardar
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => setIncluido(null)}>
+                      Cancelar
+                    </Button>
+                  </div>
+                </div>
+              )}
             </div>
           );
         })}

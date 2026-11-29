@@ -164,6 +164,8 @@ export interface ProductoRetador {
   cambiadoEnRetador: boolean;
   precioEnRiesgo: PrecioEnRiesgo | null;
   precioAuto: PrecioAutomatico | null;
+  /** Países donde el comprador no paga envío aparte (contrato 1.8); vacío = el comprador paga el envío en todos. */
+  envioIncluido: string[];
   variantes: VarianteRetador[];
 }
 
@@ -195,6 +197,7 @@ export async function obtenerProductosRetador(storeId: string): Promise<Producto
       vendidos: typeof ret.vendidos === 'number' ? ret.vendidos : null,
       cambiadoEnRetador: ret.origenUltimoCambio === 'vendedor',
       precioAuto: ret.autoPrecio ? { activo: ret.autoPrecio.activo === true, ultimoCambio: ret.autoPrecio.ultimoCambio ? new Date(ret.autoPrecio.ultimoCambio) : null, apagadoPor: ret.autoPrecio.apagadoPor ?? null } : null,
+      envioIncluido: Array.isArray(ret.envioIncluido) ? ret.envioIncluido.map((x: unknown) => String(x)) : [],
       precioEnRiesgo: ret.precioEnRiesgo && Array.isArray(ret.precioEnRiesgo.variantes) && ret.precioEnRiesgo.variantes.length ? (ret.precioEnRiesgo as PrecioEnRiesgo) : null,
       variantes: [...(p.variants ?? [])]
         .sort((a: any, b: any) => a.position - b.position)

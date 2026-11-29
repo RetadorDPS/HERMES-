@@ -41,7 +41,7 @@ import {
   tarifasDeConfig,
   tokenConFormato,
 } from "./retador.ts";
-import { costeParaPublicar, faltanParaPublicar, liquidacion, liquidacionEnvioIncluido, paisesEnvioIncluido, precioMinimoPorBase, type BasePrecio, type TarifasRetador } from "./retador-costes.ts";
+import { costeParaPublicar, faltanParaPublicar, liquidacion, liquidacionEnvioIncluido, motivoPesoDudoso, paisesEnvioIncluido, precioMinimoPorBase, type BasePrecio, type TarifasRetador } from "./retador-costes.ts";
 import { envioAlHub, stockPorOrigen } from "./retador-stock.ts";
 import { efectoDeCancelacion, normalizarPedido, parsearRef } from "./retador-pedidos.ts";
 import { resenasParaRetador } from "./resenas.ts";
@@ -264,6 +264,18 @@ async function guardarConfig(tienda: any, cfg: any) {
 }
 
 /* ───────────────────────────── Datos del catálogo ───────────────────────────── */
+
+/**
+ * Peso de una variante para Retador (`capacidades.peso_variante`, campo `variantes[].peso_gramos`, de 1 a 200 000): solo si Retador
+ * lo admite y el proveedor da un peso CREÍBLE (un peso de relleno no se manda: con él el envío saldría demasiado barato).
+ */
+function pesoParaRetador(cfg: any, pesoGramos: number | null, costeUsd: number | null): { peso_gramos: number } | Record<string, never> {
+  if (cfg?.capacidades?.peso_variante !== true) return {};
+  if (typeof pesoGramos !== "number" || !Number.isFinite(pesoGramos)) return {};
+  const g = Math.round(pesoGramos);
+  if (g < 1 || g > 200000 || motivoPesoDudoso(g, costeUsd)) return {};
+  return { peso_gramos: g };
+}
 
 /** Máximo de variantes por producto: el que informe Retador en sus límites (`max_variantes`); si no lo dice, 12 (el valor del contrato). */
 function maxVariantesDe(cfg: any): number {
@@ -751,7 +763,7 @@ async function accionPublicar(uid: string, cuerpo: any) {
   try {
     remoto = await conRetador(tienda, "publicar", {
       ref, proveedor, pid: item.externalId,
-      variantes: lineas.map(({ v, precio }) => ({ sku: v.sku, precio_venta_usd: precio, stock: v.stock })),
+      variantes: lineas.map(({ v, precio }) => ({ sku: v.sku, precio_venta_usd: precio, stock: v.stock, ...pesoParaRetador(cfg, v.pesoGramos, v.costeUsd) })),
       cat, subcat, contenido,
       // Opiniones reales del proveedor (con su origen), solo si Retador dice que las acepta
       ...(opinionesPublicar ? { resenas_proveedor: opinionesPublicar } : {}),
@@ -838,7 +850,7 @@ async function accionActualizar(uid: string, cuerpo: any) {
     envio.variantes = cuerpo.variantes.map((e: any) => {
       const local: any = porSku.get(String(e?.sku ?? ""));
       if (!local) throw new ErrorApp("sku_no_pertenece", `La variante «${e?.sku}» no es de este producto`, { sku: e?.sku });
-      const salida: Record<string, unknown> = { sku: local.sku };
+      const salida: Record<string, unknown> = { sku: local.sku, ...pesoParaRetador(cfg, vigentes.get(local.sku)?.pesoGramos ?? null, vigentes.get(local.sku)?.costeUsd ?? null) };
       if (e.precioVentaUsd !== undefined) {
         const precio = redondear(Number(e.precioVentaUsd));
         if (!Number.isFinite(precio) || precio <= 0) throw new ErrorApp("datos_invalidos", "Pon un precio válido", { sku: local.sku });
@@ -871,6 +883,44 @@ async function accionActualizar(uid: string, cuerpo: any) {
     if (Object.keys(parcial).length) {
       envio.contenido = parcial;
       cambios.push("contenido");
+    }
+  }
+  // Contrato 1.8 al EDITAR: cambiar los países con «envío incluido» (`envioIncluido`, [] lo quita). Mismas reglas que al publicar:
+  // cada país con envío cotizado desde el almacén con stock y sin pérdida con el precio que quedará. Si solo cambia el precio de un
+  // producto que ya tiene envío incluido, se vuelve a comprobar con sus países (nunca queda a la venta perdiendo dinero).
+  const incluidosPrevios: string[] = Array.isArray(p.rawPayload?.retador?.envioIncluido) ? p.rawPayload.retador.envioIncluido : [];
+  const pideIncluido = cuerpo.envioIncluido !== undefined;
+  const cambiaPrecio = Array.isArray(cuerpo.variantes) && cuerpo.variantes.some((x: any) => x?.precioVentaUsd !== undefined);
+  let incluidoNuevo: string[] | null = null;
+  if (pideIncluido || (cambiaPrecio && incluidosPrevios.length)) {
+    const lista = pideIncluido ? paisesEnvioIncluido(cuerpo.envioIncluido) : incluidosPrevios;
+    if (lista === null) throw new ErrorApp("datos_invalidos", "Los países de «envío incluido» no son válidos (códigos de 2 letras, como mucho 20).", { campo: "envioIncluido" });
+    if (lista.length) {
+      const cfgI = await leerCfg();
+      if (cfgI.capacidades?.envio_incluido !== true) throw new ErrorApp("envio_incluido_no_disponible", "Retador todavía no admite el envío incluido en el precio.");
+      const tarifasI = tarifasDeConfig(cfgI);
+      if (!tarifasI) throw new ErrorApp("config_incompleta", "Retador no ha enviado sus tarifas, así que no se puede comprobar el envío incluido. Inténtalo más tarde.");
+      const cat = await leerCat();
+      if (!cat) throw new ErrorApp("sin_ficha", "Este producto ya no tiene ficha en el catálogo, así que no se puede comprobar el envío de cada país.");
+      const vig = new Map(prepararVariantes(cat.ficha, cat.proveedor, tarifasI).variantes.map((v) => [v.sku, v]));
+      const { data: locales } = await servicio.from("ProductVariant").select("sku,title,sellingPrice,costPrice,isActive").eq("productId", p.id);
+      const nuevosPrecios = new Map<string, number>((Array.isArray(cuerpo.variantes) ? cuerpo.variantes : []).filter((x: any) => x?.precioVentaUsd !== undefined).map((x: any) => [String(x.sku), redondear(Number(x.precioVentaUsd))]));
+      for (const local of (locales ?? []).filter((x: any) => x.isActive !== false)) {
+        const v = vig.get(local.sku);
+        const precio = nuevosPrecios.get(local.sku) ?? Number(local.sellingPrice);
+        const costeProducto = v?.coste ? v.coste.producto : Number(local.costPrice);
+        for (const pais of lista) {
+          const envioPais = v?.enviosPais?.[pais];
+          if (typeof envioPais !== "number") throw new ErrorApp("faltan_datos", `No hay envío cotizado a ${pais} para «${local.title ?? local.sku}»: cotízalo en la ficha del catálogo antes de incluirlo en el precio.`, { sku: local.sku, pais });
+          const l = liquidacionEnvioIncluido(precio, costeProducto, envioPais, tarifasI);
+          if (l.neto < 0) throw new ErrorApp("precio_bajo_minimo", `Con el envío a ${pais} incluido (${envioPais.toFixed(2)} USD) perderías dinero en «${local.title ?? local.sku}». Sube el precio o quita ese país.`, { sku: local.sku, pais });
+        }
+      }
+    }
+    if (pideIncluido) {
+      envio.envio_incluido = lista;
+      incluidoNuevo = lista;
+      cambios.push(lista.length ? `envío incluido: ${lista.join(", ")}` : "sin envío incluido");
     }
   }
   if (cuerpo.resenas === true) {
@@ -934,6 +984,7 @@ async function accionActualizar(uid: string, cuerpo: any) {
   if (huellaEnvioNueva && typeof remoto.envio_paises === "number" && remoto.envio_paises > 0) { parche.envioHash = huellaEnvioNueva; parche.envioEnviadoEn = ahora(); }
   if (huellaResenasNueva) parche.resenasHash = huellaResenasNueva;
   if (cuerpo.estado === "activo") parche.precioEnRiesgo = null;
+  if (incluidoNuevo) parche.envioIncluido = Array.isArray(remoto.envio_incluido) ? remoto.envio_incluido : incluidoNuevo;
   // Si el vendedor pone un precio a mano, el precio automático de ese producto se apaga: su decisión manda (puede volver a activarlo cuando quiera)
   const precioAMano = Array.isArray(cuerpo.variantes) && cuerpo.variantes.some((x: any) => x?.precioVentaUsd !== undefined);
   const autoPrevio = p.rawPayload?.retador?.autoPrecio;
