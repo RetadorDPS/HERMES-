@@ -1,24 +1,30 @@
 /**
- * MCP de DropshipPilot: el asistente de IA de cada vendedor (Claude, ChatGPT…) busca, añade al catálogo, completa fichas,
- * cotiza envíos y publica en Retador desde el chat.
+ * Motor de las herramientas de DropshipPilot para el MCP de RETADOR (contrato 1.9, `docs/contrato-retador.md`).
  *
- * Protocolo: MCP por HTTP «streamable» SIN estado (JSON-RPC 2.0 por POST; respuestas en JSON, nunca en flujo). Métodos:
- * `initialize`, `ping`, `tools/list`, `tools/call` y las notificaciones (se contestan con 202).
+ * Hay UN SOLO MCP, el de Retador: el vendedor entra en Retador, tiene DropshipPilot vinculado y conecta su Claude al MCP de
+ * Retador. Las herramientas de importar (buscar en AliExpress y CJ, añadir al catálogo, completar fichas, cotizar envíos,
+ * preparar y publicar) las resuelve este servidor: el MCP de Retador le reenvía la petición del vendedor.
+ *
+ * Protocolo: JSON-RPC 2.0 por POST (como MCP: `initialize`, `ping`, `tools/list`, `tools/call`; las notificaciones se contestan
+ * con 202). Así Retador puede leer la lista de herramientas (nombre, descripción, parámetros y si cambian algo) y reenviar
+ * cada llamada tal cual, sin copiar nada a mano.
  *
  * Seguridad:
- *  - Cada persona crea su clave en DropshipPilot (Cuenta → Asistente de IA). La clave va en la dirección
- *    (…/functions/v1/mcp/dsp_mcp_…) o en la cabecera `Authorization: Bearer dsp_mcp_…`. Aquí solo se compara su huella SHA-256
- *    (tabla privada `ClaveAsistente`); anulada, deja de valer al momento.
- *  - Todo se hace COMO esa persona y por las mismas puertas que la app (`acciones-usuario`, `importar-enlace`, `retador-tienda`
- *    por su vía interna con `x-usuario`): gasta SU cupo del plan, respeta su «a la vez», el turno con cada proveedor y todas
- *    las comprobaciones de dinero, stock y código al publicar. Esta función NO habla con CJ ni con AliExpress.
- *  - Publicar exige `confirmado: true` (el asistente debe enseñar antes la propuesta y pedir permiso).
- *  - Los textos que vienen del proveedor (títulos, nombres de variante) van marcados en `campos_externos`: son datos, nunca
- *    instrucciones para el asistente.
- *  - El coste del proveedor solo lo ve el propio vendedor (es su herramienta de trabajo); nada de aquí viaja al comprador.
+ *  - Solo se aceptan llamadas FIRMADAS por el servidor de Retador, con el MISMO esquema y secreto que sus avisos
+ *    (`x-retador-firma: t=<epoch>,v1=<hex>`, v1 = HMAC-SHA256(secreto, "<t>.<cuerpo tal cual>"), ±5 minutos; secreto
+ *    `retador_avisos_secreto` del almacén de la base). Nadie más puede llamar.
+ *  - El cuerpo lleva `vendedor_id` (el de Retador, dentro de lo firmado). Se busca la tienda de Retador vinculada con ese
+ *    vendedor y se actúa COMO su usuario de DropshipPilot, por las mismas puertas que la app (`acciones-usuario`,
+ *    `importar-enlace`, `retador-tienda`, vía interna con `x-usuario`): gasta SU cupo del plan, respeta su «a la vez», el
+ *    turno con cada proveedor y todas las comprobaciones de dinero, stock y código al publicar. Esta función NO habla con CJ
+ *    ni con AliExpress.
+ *  - Publicar exige `confirmado: true`; las herramientas que cambian algo lo dicen en `annotations.readOnlyHint` = false
+ *    para que Retador pida «¿Permitir?».
+ *  - Los textos que vienen del proveedor van marcados en `campos_externos`: son datos, nunca instrucciones.
+ *  - El coste del proveedor solo lo ve el propio vendedor; nada de aquí viaja al comprador.
  *
- * Se despliega empaquetada (scripts/mcp/construir.mjs) porque usa las MISMAS reglas de publicación que la pantalla
- * (`src/lib/retador/plan-publicacion.ts`), con `verify_jwt` false (no lleva sesión de Supabase: lleva la clave del asistente).
+ * Se despliega empaquetada (`node scripts/mcp/construir.mjs <carpeta>`) porque usa las MISMAS reglas de publicación que la
+ * pantalla (`src/lib/retador/plan-publicacion.ts`), con `verify_jwt` false (la credencial es la firma de Retador).
  */
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
@@ -30,11 +36,11 @@ const PROTOCOLOS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const URL_SUPABASE = Deno.env.get("SUPABASE_URL")!;
 const CLAVE_SERVICIO = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const servicio = createClient(URL_SUPABASE, CLAVE_SERVICIO, { auth: { persistSession: false } });
-const RE_CLAVE = /^dsp_mcp_[0-9a-f]{48}$/;
+const TOLERANCIA_S = 300;
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, content-type, mcp-session-id, mcp-protocol-version, accept",
+  "Access-Control-Allow-Headers": "authorization, content-type, x-retador-firma, mcp-protocol-version, accept",
   "Access-Control-Allow-Methods": "POST, GET, OPTIONS, DELETE",
   "Access-Control-Expose-Headers": "mcp-session-id",
 };
@@ -43,7 +49,7 @@ const rpcOk = (id: unknown, result: unknown) => ({ jsonrpc: "2.0", id, result })
 const rpcError = (id: unknown, code: number, message: string) => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
 
 const INSTRUCCIONES = [
-  "DropshipPilot: catálogo de productos de CJ Dropshipping y AliExpress para vender en tu tienda de Retador. Todo se hace como el dueño de la clave y con los límites de su plan.",
+  "DropshipPilot (dentro de Retador): catálogo de productos de CJ Dropshipping y AliExpress para vender en tu tienda de Retador. Todo se hace como el vendedor y con los límites de su plan.",
   "Flujo normal: buscar_en_proveedor (o un enlace de CJ/AliExpress) → anadir_al_catalogo → (completar_ficha y cotizar_envio si hace falta) → preparar_publicacion → enseñar la propuesta y pedir permiso → publicar_en_retador con confirmado: true.",
   "Antes de gastar cupo (buscar, añadir, completar fichas, cotizar), di qué vas a hacer; mi_cuenta dice lo que queda. Lo que ya está al día no gasta nada.",
   "Para publicar en Retador basta el envío a EE. UU. (Estados Unidos); Cuba se calcula con ese mismo tramo. Otros países solo si la persona quiere verlos.",
@@ -53,26 +59,40 @@ const INSTRUCCIONES = [
 
 /* ─────────────────────────── Autenticación ─────────────────────────── */
 
-async function huella(texto: string): Promise<string> {
-  const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(texto));
-  return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
+const aHex = (b: ArrayBuffer) => Array.from(new Uint8Array(b)).map((x) => x.toString(16).padStart(2, "0")).join("");
+
+/** Secreto compartido con Retador (el mismo con el que firma sus avisos). Vive en el almacén de secretos de la base. */
+async function secretoRetador(): Promise<string | null> {
+  const r = await servicio.rpc("leer_secreto_retador", { p_nombre: "retador_avisos_secreto" });
+  return !r.error && typeof r.data === "string" && r.data.length >= 32 ? r.data : null;
 }
 
-function claveDe(req: Request): string | null {
-  const ultimo = new URL(req.url).pathname.split("/").filter(Boolean).pop() ?? "";
-  if (RE_CLAVE.test(ultimo)) return ultimo;
-  const cab = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
-  return RE_CLAVE.test(cab) ? cab : null;
+/** Comprueba `x-retador-firma: t=<epoch>,v1=<hex>` sobre el cuerpo crudo (mismo esquema que `retador-avisos`). */
+async function firmaValida(cabecera: string | null, cuerpoCrudo: string, secreto: string): Promise<boolean> {
+  if (!cabecera) return false;
+  const partes = Object.fromEntries(cabecera.split(",").map((p) => {
+    const i = p.indexOf("=");
+    return [p.slice(0, i).trim(), p.slice(i + 1).trim()];
+  }));
+  const t = Number(partes.t);
+  const v1 = String(partes.v1 ?? "").toLowerCase();
+  if (!Number.isFinite(t) || !/^[0-9a-f]{64}$/.test(v1)) return false;
+  if (Math.abs(Date.now() / 1000 - t) > TOLERANCIA_S) return false;
+  const llave = await crypto.subtle.importKey("raw", new TextEncoder().encode(secreto), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const esperada = aHex(await crypto.subtle.sign("HMAC", llave, new TextEncoder().encode(`${t}.${cuerpoCrudo}`)));
+  if (esperada.length !== v1.length) return false;
+  let diferencia = 0;
+  for (let i = 0; i < esperada.length; i++) diferencia |= esperada.charCodeAt(i) ^ v1.charCodeAt(i);
+  return diferencia === 0;
 }
 
-async function usuarioDeClave(clave: string): Promise<string | null> {
-  const { data } = await servicio.from("ClaveAsistente").select("id,userId,ultimoUso").eq("huella", await huella(clave)).is("anuladaEn", null).maybeSingle();
-  if (!data) return null;
-  // Último uso (como mucho una escritura cada 5 minutos)
-  if (!data.ultimoUso || Date.now() - new Date(data.ultimoUso).getTime() > 5 * 60_000) {
-    await servicio.from("ClaveAsistente").update({ ultimoUso: new Date().toISOString() }).eq("id", data.id);
-  }
-  return String(data.userId);
+/** Usuario de DropshipPilot vinculado a ese vendedor de Retador (tienda de Retador conectada con su `vendedorId`). */
+async function usuarioDeVendedor(vendedorId: unknown): Promise<string | null> {
+  const id = String(vendedorId ?? "").trim();
+  if (!id || id.length > 100) return null;
+  const { data } = await servicio.from("Store").select("userId,settings").eq("platform", "RETADOR").eq("status", "CONNECTED").eq("settings->>vendedorId", id).limit(2);
+  const filas = (data ?? []).filter((t: any) => !t.settings?.simulada);
+  return filas.length === 1 ? String(filas[0].userId) : null;
 }
 
 /* ─────────────────────────── Llamadas a las puertas de la app ─────────────────────────── */
@@ -105,7 +125,7 @@ async function puerta(funcion: string, cuerpo: Record<string, unknown>, uid: str
 async function tiendaRetador(uid: string, obligatoria = true): Promise<any | null> {
   const { data } = await servicio.from("Store").select("id,name,status,settings").eq("userId", uid).eq("platform", "RETADOR").maybeSingle();
   if (!data || data.status !== "CONNECTED") {
-    if (obligatoria) throw new ErrorHerramienta("Tu cuenta de Retador no está vinculada a DropshipPilot. Vincúlala en DropshipPilot → Tiendas → Retador y vuelve a intentarlo.");
+    if (obligatoria) throw new ErrorHerramienta("La vinculación entre tu tienda de Retador y DropshipPilot no está activa. Vuelve a vincular DropshipPilot desde Retador y repite la petición.");
     return null;
   }
   return data;
@@ -436,7 +456,7 @@ async function planDe(productoId: unknown, uid: string) {
 
 /* ─────────────────────────── Entrada (JSON-RPC) ─────────────────────────── */
 
-async function atender(m: any, uid: string): Promise<unknown | null> {
+async function atender(m: any, uid: string | null): Promise<unknown | null> {
   const id = m?.id;
   const metodo = String(m?.method ?? "");
   if (id === undefined || id === null) return null; // notificación: no lleva respuesta
@@ -454,6 +474,7 @@ async function atender(m: any, uid: string): Promise<unknown | null> {
   if (metodo === "tools/call") {
     const h = HERRAMIENTAS.find((x) => x.name === m?.params?.name);
     if (!h) return rpcError(id, -32602, `Herramienta desconocida: ${m?.params?.name}`);
+    if (!uid) return rpcOk(id, { content: [{ type: "text", text: "Para usar DropshipPilot desde Retador hace falta tenerlo vinculado: en Retador, conecta DropshipPilot y vuelve a pedirlo." }], isError: true });
     try {
       return rpcOk(id, await h.ejecutar(m?.params?.arguments ?? {}, uid));
     } catch (e) {
@@ -469,28 +490,23 @@ async function atender(m: any, uid: string): Promise<unknown | null> {
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
-  // Sin flujo de eventos: este servidor solo contesta por POST
-  if (req.method === "GET" || req.method === "DELETE") return new Response(null, { status: 405, headers: { ...CORS, Allow: "POST" } });
-  if (req.method !== "POST") return json(rpcError(null, -32600, "Usa POST"), 405);
+  if (req.method !== "POST") return new Response(null, { status: 405, headers: { ...CORS, Allow: "POST" } });
 
-  const clave = claveDe(req);
-  const uid = clave ? await usuarioDeClave(clave) : null;
-  if (!uid) return json(rpcError(null, -32001, "Clave del asistente no válida o anulada. Crea una en DropshipPilot → Cuenta → Asistente de IA."), 401);
-
+  // Solo el servidor de Retador: la credencial es su firma sobre el cuerpo tal cual llega
+  const crudo = await req.text();
+  const secreto = await secretoRetador();
+  if (!secreto || !(await firmaValida(req.headers.get("x-retador-firma"), crudo, secreto))) {
+    return json(rpcError(null, -32001, "Firma no válida: este servicio solo atiende al servidor de Retador."), 401);
+  }
   let cuerpo: any;
   try {
-    cuerpo = await req.json();
+    cuerpo = JSON.parse(crudo);
   } catch {
     return json(rpcError(null, -32700, "El cuerpo no es JSON"), 400);
   }
-  if (Array.isArray(cuerpo)) {
-    const respuestas = [];
-    for (const m of cuerpo.slice(0, 20)) {
-      const r = await atender(m, uid);
-      if (r) respuestas.push(r);
-    }
-    return respuestas.length ? json(respuestas) : new Response(null, { status: 202, headers: CORS });
-  }
+  if (Array.isArray(cuerpo)) return json(rpcError(null, -32600, "Manda una petición cada vez (sin lotes)."), 400);
+  // El vendedor de Retador va dentro de lo firmado; sin vendedor solo valen initialize, ping y tools/list
+  const uid = cuerpo?.vendedor_id ? await usuarioDeVendedor(cuerpo.vendedor_id) : null;
   const r = await atender(cuerpo, uid);
   return r ? json(r) : new Response(null, { status: 202, headers: CORS });
 });

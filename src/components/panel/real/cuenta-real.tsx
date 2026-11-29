@@ -13,7 +13,6 @@ import { guardarPerfil, obtenerClientes, obtenerPerfil, obtenerResumen, type Per
 import { cn, formatRelative } from '@/lib/utils';
 import { PantallaReal, useCarga } from './comun';
 import { ProveedoresAdmin } from './proveedores-admin';
-import { AsistenteIA } from './asistente-ia';
 
 const ALERTAS: { clave: keyof Perfil['alertas']; titulo: string; texto: string }[] = [
   { clave: 'sync', titulo: 'Fallos de sincronización', texto: 'Un producto no se pudo actualizar en la tienda tras varios intentos.' },
@@ -153,8 +152,6 @@ export function AjustesReal() {
               <p className="text-[11px] text-muted-foreground md:col-span-2">Por ahora las preferencias se guardan, pero el envío de correos se activará más adelante.</p>
             </CardContent>
           </Card>
-
-          <AsistenteIA />
         </div>
       )}
     </PantallaReal>

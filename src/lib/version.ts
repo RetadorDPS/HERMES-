@@ -3,5 +3,5 @@
  * (un solo número entero, igual que en Retador). Se muestra en la portada, en el menú lateral y en el pie del panel.
  * package.json se queda fijo y NO refleja la versión real.
  */
-export const APP_VERSION = 85;
+export const APP_VERSION = 86;
 export const VERSION_ETIQUETA = `v${APP_VERSION}`;

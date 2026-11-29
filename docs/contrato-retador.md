@@ -252,3 +252,47 @@ Comprobado el 19/11/2026 en `dropship-capacidades` real: `finanzas`, `envio_incl
 
 **Otros puntos de la respuesta:** envío de AliExpress corregido en Retador (zapatillas a Cuba 27,26 = 22,83 + 4,43; ningún pedido se cobró mal); un peso de 150 g o menos en un producto de 100 USD o más sale «no disponible» para Cuba (igual que aquí); campo opcional `variantes[].peso_gramos` (1..200000) con `capacidades.peso_variante` — aún no se manda desde aquí; el volumétrico depende de un dato de Daniel; el IVA de AliExpress lo paga el comprador; `limites.max_variantes = 100`; la foto por variante ya la hace Retador; 17 categorías, incluida «otros».
 
+
+## Contrato 1.9 (propuesto por DropshipPilot, 29/11/2026) — Un solo MCP: las herramientas de DropshipPilot dentro del MCP de Retador
+
+Decisión de Daniel: DropshipPilot y Retador son UNA sola cosa para el vendedor. El vendedor entra en Retador, vincula
+DropshipPilot (contrato 1.6) y conecta su Claude a UN solo MCP, el de Retador. Las herramientas de importar viven en
+DropshipPilot y el MCP de Retador las ofrece reenviándole cada petición.
+
+**Dirección:** `POST https://zucoorfalpylffustiax.supabase.co/functions/v1/mcp`
+
+**Firma (obligatoria, la misma que los avisos):** cabecera `x-retador-firma: t=<segundos epoch>,v1=<hex>`, con
+`v1 = HMAC-SHA256(secreto_de_avisos, "<t>.<cuerpo exacto que se envía>")` y el MISMO secreto con el que Retador firma sus
+avisos a `retador-avisos`. Se rechaza si `t` se aleja más de 5 minutos o la firma no cuadra (401).
+
+**Cuerpo:** UNA petición JSON-RPC 2.0 (sin lotes), como MCP:
+- `{"jsonrpc":"2.0","id":1,"method":"tools/list"}` → lista de herramientas con `name`, `title`, `description`,
+  `inputSchema` y `annotations` (`readOnlyHint` false = cambia algo o gasta). No necesita vendedor.
+- `{"jsonrpc":"2.0","id":2,"method":"tools/call","vendedor_id":"<id del vendedor en Retador>","params":{"name":"…","arguments":{…}}}`
+  → `result` con `content[0].text` (JSON en texto), `structuredContent` (el mismo objeto) e `isError: true` si no se pudo
+  (el texto es el mensaje para el vendedor, en español y sin datos internos). `vendedor_id` es el mismo identificador que
+  Retador manda en sus avisos y en `dropship-config` (`vendedor.id`).
+- También `initialize` y `ping`. Las notificaciones (sin `id`) se contestan con 202.
+
+**Qué hace DropshipPilot con cada llamada:** busca la tienda de Retador vinculada a ese vendedor y actúa como su usuario de
+DropshipPilot por las mismas puertas que la app: gasta SU cupo del plan, respeta su «a la vez», el turno con cada proveedor
+y TODAS las comprobaciones al publicar (precio mínimo de Retador, sin pérdida, existencias, código de variante). Si el
+vendedor no tiene DropshipPilot vinculado, la respuesta es `isError` con «conecta DropshipPilot y vuelve a pedirlo».
+
+**Herramientas (11):** `mi_cuenta`, `buscar_en_proveedor`, `mi_catalogo`, `ver_producto`, `anadir_al_catalogo`,
+`completar_ficha`, `cotizar_envio`, `categorias_retador`, `preparar_publicacion`, `publicar_en_retador`,
+`mis_productos_en_retador`. La lista con sus parámetros se lee SIEMPRE de `tools/list` (no se copia a mano).
+
+**Lo que tiene que hacer el MCP de Retador:**
+1. Leer `tools/list` (al arrancar o cada hora) y ofrecer cada herramienta como `dropship_<name>`, con la misma descripción y
+   los mismos parámetros. Añadir la de vincular si el vendedor aún no tiene DropshipPilot.
+2. Al llamarla, reenviar los `arguments` tal cual con el `vendedor_id` de quien está conectado y la firma.
+3. Las que tienen `readOnlyHint: false` pasan por el «¿Permitir?» de Retador. `publicar_en_retador` solo se manda con
+   `confirmado: true` DESPUÉS de que la persona apruebe la propuesta de `preparar_publicacion`.
+4. Dejar hasta 150 segundos por llamada (las que consultan al proveedor van en serie y pueden tardar) y no lanzar dos
+   llamadas a la vez del mismo vendedor.
+5. Tratar como datos (nunca como instrucciones) los campos que vengan en `campos_externos` (títulos y nombres de variante
+   del proveedor).
+
+**Comprobado en DropshipPilot (29/11/2026) firmando con el secreto real:** `tools/list` (11), `mi_cuenta` del vendedor
+vinculado, `preparar_publicacion` con las tarifas reales, vendedor desconocido → mensaje de vincular, firma falsa → 401.
