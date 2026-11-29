@@ -1,6 +1,6 @@
 # Herramientas de DropshipPilot para el MCP de Retador (un solo MCP)
 
-Estado: **función `mcp` v2 desplegada el 29/11/2026 (v86)**. Fuente en `supabase/functions/mcp/index.ts`; se empaqueta con
+Estado: **función `mcp` v3 desplegada el 29/11/2026 (v87)** (v2 en v86). Fuente en `supabase/functions/mcp/index.ts`; se empaqueta con
 `node scripts/mcp/construir.mjs <carpeta>` (usa `src/lib/retador/plan-publicacion.ts`) y se despliega con `verify_jwt` false.
 
 ## Idea (decisión de Daniel, 29/11/2026)
@@ -17,7 +17,10 @@ quitada) para que haya un solo MCP.
 Contrato completo en `docs/contrato-retador.md` → «Contrato 1.9». En corto: `POST …/functions/v1/mcp`, cabecera
 `x-retador-firma` (mismo esquema y secreto que los avisos), cuerpo JSON-RPC (`tools/list`, `tools/call` con `vendedor_id`).
 
-## Herramientas (11)
+## Herramientas (14)
+
+El asistente hace lo mismo que el vendedor en la app, sin abrirla: desde un enlace (que le da la persona o que encuentra) o
+desde el catálogo, revisa variantes y precios, ajusta lo que pida la persona y lo deja publicado y listo para vender.
 
 | Herramienta | Qué hace | Gasta |
 |---|---|---|
@@ -29,9 +32,12 @@ Contrato completo en `docs/contrato-retador.md` → «Contrato 1.9». En corto: 
 | `completar_ficha` | Pide al proveedor la ficha | 1 ficha (si falla se devuelve) |
 | `cotizar_envio` | Envío a los países pedidos (CU se calcula con EE. UU.) | 1 por país nuevo |
 | `categorias_retador` | Categorías válidas de Retador | nada |
-| `preparar_publicacion` | Propuesta con las reglas de la app: variantes, precio, «te quedan», categoría | nada |
-| `publicar_en_retador` | Publica la propuesta; exige `confirmado: true` | nada (Retador cuenta sus productos) |
-| `mis_productos_en_retador` | Lo publicado: precio, estado, existencias, enlace | nada |
+| `preparar_publicacion` | Todas las variantes publicables con mínimo, propuesto y «te quedan», las que no y por qué, categoría sugerida | nada |
+| `publicar_en_retador` | Publica la propuesta o lo elegido (variantes, precios, título, descripción, categoría, envío incluido, precio automático); exige `confirmado` | nada |
+| `mis_productos_en_retador` | Lo publicado con `producto_tienda_id`, variantes, envío incluido y precio automático | nada |
+| `editar_producto_en_retador` | Precios, pausar/reactivar, título, descripción, envío incluido, reenviar envío u opiniones; exige `confirmado` | nada |
+| `precio_automatico` | Vista previa y después encender (con `confirmado`), o apagar | nada |
+| `eliminar_de_retador` | Elimina de Retador (no se deshace); exige `confirmado` | nada |
 
 ## Seguridad
 
@@ -42,10 +48,12 @@ Contrato completo en `docs/contrato-retador.md` → «Contrato 1.9». En corto: 
 
 ## Comprobado con datos reales (29/11/2026)
 
-Con la firma real de Retador calculada dentro de la base: `tools/list` (11), `mi_cuenta` del vendedor vinculado (Daniel:
-sin límite, Retador vinculado), vendedor desconocido → «conecta DropshipPilot», `preparar_publicacion` de unas zapatillas de
-AliExpress con las tarifas reales (16,99 USD de venta, 3,14 USD «te quedan» por par), firma falsa → 401. En v85, con el
-acceso anterior: `mi_catalogo`, `ver_producto`, `categorias_retador`, `mis_productos_en_retador` y publicar sin permiso → se
-niega (mismo código). **NO probado:** buscar, añadir, completar ficha, cotizar y publicar de verdad desde el MCP (gastan
-llamadas al proveedor o publican; usan las mismas puertas que la app), ni desde el MCP de Retador (falta que Retador lo
-construya).
+v87 (`mcp` v3, `retador-tienda` v18), firmando con el secreto real calculado dentro de la base: `tools/list` (14),
+`mis_productos_en_retador` de Daniel (zapatillas pausadas con sus variantes, precio automático encendido),
+`eliminar_de_retador` sin permiso → se niega sin tocar nada, `preparar_publicacion` de un cepillo de CJ con las tarifas reales
+(52 variantes publicables, mínimo 3,84 USD, propuesto 3,99, «te quedan» 0,71, envío a EE. UU. 7,54 y a Cuba 8,40), y la misma
+propuesta otra vez tras desplegar `retador-tienda` v18 (arranca bien; sin sesión → 401). En v86: `mi_cuenta`, vendedor sin
+vincular → «conecta DropshipPilot», firma falsa → 401. **NO probado** (gastan llamadas al proveedor o cambian la tienda real):
+buscar, añadir, completar ficha, cotizar, publicar, editar, precio automático y eliminar desde el asistente (usan las mismas
+puertas que la app), ni el peso por variante ni el envío incluido al editar contra el Retador real, ni nada desde el MCP de
+Retador (falta que Retador lo construya).

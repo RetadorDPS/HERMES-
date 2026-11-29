@@ -52,8 +52,8 @@ export function GuardiaPanel({ children }: { children: ReactNode }) {
     return (
       <>
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-400/25 bg-amber-400/[0.07] px-3 py-1.5 text-[12px] text-amber-100">
-          <span className="flex items-center gap-1.5">
-            <PlayCircle className="size-3.5" />
+          <span className="min-w-0">
+            <PlayCircle className="mr-1.5 inline size-3.5 align-[-2px]" />
             Estás viendo la <strong>demostración</strong>: datos de ejemplo, no se guarda nada.
           </span>
           <Button

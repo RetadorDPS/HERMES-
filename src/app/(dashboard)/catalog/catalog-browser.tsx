@@ -260,7 +260,6 @@ export function CatalogBrowser({ initial, credentials, isAdmin, ruleName, totalC
   const almacenes = initial.warehouses ?? [];
 
   const sampleOnly = stats.real === 0;
-  const configured = credentials.filter((c) => c.configured);
 
   return (
     <div className="space-y-5">
@@ -271,14 +270,6 @@ export function CatalogBrowser({ initial, credentials, isAdmin, ruleName, totalC
             {totalCatalog} productos de ejemplo con precios y envíos realistas para que veas cómo funciona. Con tu cuenta (gratis) verás el catálogo real
             de CJ y AliExpress y podrás buscar cualquier producto.
           </p>
-          {isAdmin && (
-            <p className="mt-1">
-              <Link className="underline" href="/admin">
-                Administración → Claves de proveedor
-              </Link>{' '}
-              · ahora mismo: {configured.length === 0 ? 'sin claves configuradas' : `${configured.map((c) => c.name).join(', ')} configuradas`}.
-            </p>
-          )}
         </Alert>
       ) : (
         <div className="flex flex-wrap items-center gap-2 text-[12px] text-muted-foreground">
@@ -450,7 +441,7 @@ export function CatalogBrowser({ initial, credentials, isAdmin, ruleName, totalC
             <label className="text-[11px] uppercase tracking-wide text-muted-foreground">Almacén de salida</label>
             {almacenes.length === 0 ? (
               <p className="text-[11px] leading-snug text-muted-foreground">
-                Todavía ningún producto tiene almacén conocido. Se rellena al completar fichas o al descargar «por almacén» en Administración.
+                Todavía no conocemos el almacén de salida de estos productos: aparece cuando se completa su ficha.
               </p>
             ) : (
               <div className="flex flex-wrap gap-2">

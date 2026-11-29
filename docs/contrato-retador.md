@@ -296,3 +296,28 @@ vendedor no tiene DropshipPilot vinculado, la respuesta es `isError` con «conec
 
 **Comprobado en DropshipPilot (29/11/2026) firmando con el secreto real:** `tools/list` (11), `mi_cuenta` del vendedor
 vinculado, `preparar_publicacion` con las tarifas reales, vendedor desconocido → mensaje de vincular, firma falsa → 401.
+
+### Ampliación v87 (29/11/2026): 14 herramientas, todo lo que hace el vendedor en la app
+
+Mismo mecanismo (firma `x-retador-firma`, JSON-RPC, `vendedor_id`); el motor (`mcp` v3) pasa de 11 a 14 herramientas y
+`publicar_en_retador` admite elegir. Retador las lee de `tools/list`: no hay que copiar nada a mano.
+
+- `preparar_publicacion`: devuelve TODAS las variantes publicables (código, nombre, existencias, coste, `precio_minimo_usd`,
+  `precio_propuesto_usd`, `te_quedan_usd`, `envio_por_pais_usd`), las no publicables con su motivo, `maximo_variantes`,
+  `categoria_sugerida` y `envio_incluido_disponible`.
+- `publicar_en_retador`: además de `producto_id` y `confirmado`, opcionales `variantes` [{codigo, precio_venta_usd}],
+  `titulo`, `descripcion`, `categoria`, `subcategoria`, `envio_incluido` [países] y `precio_automatico` (por defecto sí).
+  Ningún precio por debajo del mínimo; el servidor (`retador-tienda` v18) lo vuelve a comprobar todo.
+- `mis_productos_en_retador`: cada producto con `producto_tienda_id`, estado, enlace, variantes (código, precio,
+  existencias), `envio_incluido`, `precio_automatico` y `precio_en_riesgo`.
+- NUEVA `editar_producto_en_retador` (`confirmado`): precios por variante, `estado` activo/pausado, título, descripción,
+  `envio_incluido` ([] lo quita), `reenviar_envio`, `enviar_opiniones`. Un precio puesto a mano apaga el precio automático.
+- NUEVA `precio_automatico`: `activar` true sin `confirmado` → vista previa; con `confirmado` → se aplica. Apagar pide `confirmado`.
+- NUEVA `eliminar_de_retador` (`confirmado`, destructiva).
+
+Lo que DropshipPilot manda ahora a Retador además (v87, `retador-tienda` v18):
+- `variantes[].peso_gramos` al publicar y al actualizar, solo si `capacidades.peso_variante` es true y el peso del proveedor es
+  creíble (de 1 a 200 000 g y no un peso de relleno como 100 g en un producto de más de 100 USD).
+- `envio_incluido` en `dropship-actualizar` (cambiar los países de un producto ya publicado; [] lo quita), con las mismas
+  comprobaciones que al publicar (envío cotizado y sin pérdida). Si solo cambia el precio de un producto con envío incluido, se
+  vuelve a comprobar con sus países.

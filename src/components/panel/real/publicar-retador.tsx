@@ -308,7 +308,7 @@ export function PublicarEnRetador({ itemId, titulo, categoriaProveedor, onClose 
                     <div className="space-y-1.5 border-t border-white/[0.07] pt-2">
                       <p>
                         <b>Envío incluido en el precio</b> (opcional, por país). En los países que marques tu comprador ve «Envío incluido en el precio» y no paga envío aparte: el envío sale de tu ganancia.
-                        Recomendado: uno o pocos países, por ejemplo solo Cuba.
+                        Recomendado: uno o pocos países.
                       </p>
                       {paisesConEnvio.length === 0 ? (
                         <p className="text-muted-foreground">Las variantes elegidas todavía no tienen envío cotizado. Cotízalo en la ficha para poder incluirlo.</p>
