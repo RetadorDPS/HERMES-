@@ -10,10 +10,11 @@ Al enviarlo: copiar el bloque del final (punto 3) y apuntar aquí la fecha y la 
 |---|---|---|---|
 | 1 | Categorías | Ampliar subcategorías y añadir «Juguetes y juegos» según `docs/categorias-retador.md`; filtro «Para» (mujer, hombre, niños, unisex); devolver la lista final con identificadores | Sin enviar |
 | 2 | Envío que cotiza Retador | Confirmar que Retador cotiza el envío al comprador EN VIVO y por su cuenta (con su conexión a CJ y AliExpress, caché y presupuesto diario): con qué país, para qué cantidad y si usa el `envio` que manda DropshipPilot o lo ignora. Ver punto 2 | Sin enviar |
+| 2b | Escala del envío | Que Retador NO vuelva a cotizar en cada visita: memoria por producto, variante y país (24 a 72 h), usar el envío que manda DropshipPilot al publicar para enseñar «desde X», y cotizar en vivo solo al pagar y solo si su dato es viejo. Ver punto 2 | Sin enviar |
 | 3 | `dropship-eliminar` | Comprobarla con un producto de prueba (desde el 2/11/2026 está sin probar en vivo) | Sin enviar |
 | 4 | Velocidad | `dropship-config` y `dropship-estado` tardaron 12 a 16 s cada una en los registros del 28/11/2026 | Sin enviar |
 | 5 | Envío gratis para el comprador | Permitirlo por producto (la parte de DropshipPilot ya está escrita) | Sin enviar |
-| 6 | Asistente de IA en el MCP de Retador | Herramientas `dropship_*` según `docs/asistente-ia-retador.md` (fase 1 primero) | Plan, sin enviar |
+| 6 | Asistente de IA | DropshipPilot ya tiene su MCP propio (`docs/mcp-dropshippilot.md`). Opcional: que el MCP de Retador lo ofrezca también | Hecho aquí; lo de Retador, sin enviar |
 | 7 | Envío incluido al editar | Poder cambiar `envio_incluido` en un producto ya publicado (en DropshipPilot falta la pantalla) | Pendiente nuestro |
 | 8 | `peso_gramos` por variante | Retador ya lo admite (`capacidades.peso_variante`); falta mandarlo desde aquí | Pendiente nuestro |
 
@@ -30,6 +31,14 @@ Al enviarlo: copiar el bloque del final (punto 3) y apuntar aquí la fecha y la 
 - Pregunta a Retador (punto 2 de la tabla): si confirma que no necesita nuestras cotizaciones para mostrar el envío al
   comprador, DropshipPilot puede dejar de cotizar por defecto los países que no sean EE. UU. y ahorrar llamadas. Decisión de
   Daniel después de la respuesta.
+
+- Escala (preocupación de Daniel, 29/11/2026): si Retador cotiza cada vez que alguien mira un producto, las llamadas al
+  proveedor crecen con las visitas y no con los productos, y CJ y AliExpress cortan por exceso. Lo correcto, como hacen los
+  marketplaces grandes, es: una cotización sirve para TODOS los compradores de ese país durante un tiempo (24 a 72 h); en la
+  ficha se enseña «envío desde X» con lo que ya se sabe (DropshipPilot lo manda en el campo `envio` al publicar y lo mantiene
+  al día: el monitor revisa los envíos de los productos publicados de más de 5 días); y solo al pagar se confirma en vivo si
+  el dato es viejo. En DropshipPilot ya es así: el catálogo es común, una cotización la aprovechan todos los vendedores, y lo
+  cotizado hace menos de 7 días no se vuelve a pedir.
 
 ## 3. Mensaje preparado (NO enviado)
 
@@ -62,7 +71,9 @@ Que salgan en dropship-config y en retador_categorias, y devuélveme la lista fi
 
 5) ENVÍO GRATIS PARA EL COMPRADOR por producto: ¿cuándo estará? En DropshipPilot ya está escrito.
 
-6) ASISTENTE DE IA: propuesta de herramientas dropship_* en vuestro MCP para buscar, importar y publicar desde el chat; te mando el plan aparte cuando quieras empezar por la fase 1.
+2b) ESCALA DEL ENVÍO: no cotizar en cada visita. Propuesta: memoria por producto + variante + país de 24 a 72 horas compartida por todos los compradores; en la ficha enseñar «envío desde X» con el dato que ya tenéis (o con el campo «envio» que manda DropshipPilot al publicar, que se mantiene al día); cotizar en vivo solo al pagar y solo si el dato es viejo. Decidme qué hacéis hoy y si lo podéis cambiar así.
+
+6) ASISTENTE DE IA: DropshipPilot ya tiene su propio MCP (cada vendedor conecta su Claude con una clave suya y puede buscar, importar y publicar en Retador desde el chat). Si queréis que vuestro MCP lo ofrezca también, vuestras herramientas pueden llamar a ese mismo servidor; os paso el detalle cuando queráis.
 ```
 
 ## 4. Historial de envíos

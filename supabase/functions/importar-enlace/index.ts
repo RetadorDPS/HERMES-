@@ -93,9 +93,11 @@ Deno.serve(async (req) => {
   const servicio = createClient(urlSupabase, claveServicio, { auth: { persistSession: false } });
 
   // ── Sesión ──
+  // Vía interna del servidor (la función `mcp`, que ya comprobó la clave del asistente): con la clave de servicio, que solo vive
+  // en el servidor, se actúa en nombre del usuario de la cabecera `x-usuario`, con SUS límites (igual que acciones-usuario).
   const jwt = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
-  const { data: auth } = await servicio.auth.getUser(jwt);
-  const uid = auth?.user?.id;
+  const interna = jwt !== "" && jwt === claveServicio;
+  const uid = interna ? (req.headers.get("x-usuario") ?? undefined) : (await servicio.auth.getUser(jwt)).data?.user?.id;
   if (!uid) return responder({ ok: false, error: "Sesión no válida: vuelve a iniciar sesión" }, 401);
 
   const cuerpo = await req.json().catch(() => ({}));

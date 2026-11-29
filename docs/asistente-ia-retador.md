@@ -1,5 +1,7 @@
 # Asistente de IA: buscar, importar y publicar desde el chat (evaluación, 28/11/2026)
 
+> **Actualización 29/11/2026 (v85):** se construyó el MCP PROPIO de DropshipPilot (función `mcp`, ver `docs/mcp-dropshippilot.md`): cada vendedor conecta su Claude con su clave, sin depender de Retador. Lo de abajo (herramientas dentro del MCP de Retador) queda como opción para más adelante.
+
 Idea de Daniel: que el asistente de IA conectado a Retador (el MCP de Retador, el mismo que usa Claude) pueda, cuando el
 vendedor se lo pida, buscar productos en DropshipPilot o en internet, traerlos al catálogo de DropshipPilot con sus
 variantes y su envío según lo que diga el vendedor, y publicarlos en su tienda de Retador «en un solo movimiento».
