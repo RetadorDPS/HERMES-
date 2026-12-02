@@ -7,6 +7,7 @@ import type { PricingRuleLike } from '@/lib/types';
 import type { CategoriaRetador } from '@/lib/real/retador';
 import { liquidacion, motivoPesoDudoso, precioMinimoSinPerdida, precioPropuesto, type CostePuestoEnCuba, type TarifasRetador } from './precios';
 import { sugerirCategoria, type SugerenciaCategoria } from './sugerir-categoria';
+import { decodificarEntidades } from '../../../supabase/functions/_compartido/entidades';
 
 export interface VarianteServidor {
   sku: string;
@@ -86,9 +87,13 @@ export function preciosIniciales(p: Preparacion, regla: PricingRuleLike): { prec
 
 /** Retador exige una descripción de texto de 1 a 5000 caracteres: si el proveedor no trae ninguna, se parte del título (dato real). */
 export function descripcionInicial(contenido: Preparacion['contenido']): { texto: string; delTitulo: boolean } {
-  const textoProveedor = (contenido.descripcion ?? '').trim();
-  return { texto: (textoProveedor || contenido.titulo).slice(0, 5000), delTitulo: !textoProveedor };
+  // Los proveedores escriben «monta&ntilde;a»: se limpia aquí también, para la pantalla y el asistente
+  const textoProveedor = decodificarEntidades(contenido.descripcion ?? '').trim();
+  return { texto: (textoProveedor || tituloLimpio(contenido.titulo)).slice(0, 5000), delTitulo: !textoProveedor };
 }
+
+/** Título del proveedor sin entidades HTML. */
+export const tituloLimpio = (titulo: string) => decodificarEntidades(titulo ?? '').trim();
 
 /** Plan para publicar un producto sin pasar por su pantalla: todo propuesto con las mismas reglas, o el motivo por el que no se puede. */
 export type PlanPublicacion =
@@ -127,8 +132,8 @@ export function planPublicacion(p: Preparacion, regla: PricingRuleLike, categori
   return {
     listo: true,
     variantes,
-    sugerencia: sugerirCategoria(p.categorias, p.contenido.titulo, categoriaProveedor),
-    contenido: { titulo: p.contenido.titulo.slice(0, 150), descripcion: descripcion.texto, imagenes: p.contenido.imagenes.slice(0, 9) },
+    sugerencia: sugerirCategoria(p.categorias, tituloLimpio(p.contenido.titulo), categoriaProveedor),
+    contenido: { titulo: tituloLimpio(p.contenido.titulo).slice(0, 150), descripcion: descripcion.texto, imagenes: p.contenido.imagenes.slice(0, 9) },
     descripcionDelTitulo: descripcion.delTitulo,
     sobrantes: Math.max(0, publicables - variantes.length),
   };

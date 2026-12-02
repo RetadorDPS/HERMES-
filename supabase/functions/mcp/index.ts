@@ -28,11 +28,12 @@
  */
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { planPublicacion, revisarVariantes, type Preparacion } from "../../../src/lib/retador/plan-publicacion.ts";
+import { planPublicacion, revisarVariantes, tituloLimpio, type Preparacion } from "../../../src/lib/retador/plan-publicacion.ts";
+import { GRUPOS_MCP } from "./grupos.ts";
 import { DEFAULT_RULE } from "../../../src/lib/pricing.ts";
 import { liquidacion, precioMinimoSinPerdida } from "../_compartido/retador-costes.ts";
 
-const VERSION_SERVIDOR = "1.1.0";
+const VERSION_SERVIDOR = "1.1.1";
 const PROTOCOLOS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const URL_SUPABASE = Deno.env.get("SUPABASE_URL")!;
 const CLAVE_SERVICIO = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -247,7 +248,11 @@ const HERRAMIENTAS: Herramienta[] = [
       type: "object",
       properties: {
         texto: { type: "string", maxLength: 80 },
-        categoria: { type: "string", enum: ["hogar", "moda", "electronica", "mascotas", "belleza", "bebes", "herramientas", "deportes", "vehiculos", "eventos", "arte", "educacion", "salud", "otros"] },
+        categoria: {
+          type: "string",
+          enum: GRUPOS_MCP.map((g) => g.id),
+          description: `Grupo sencillo del catálogo de DropshipPilot (${GRUPOS_MCP.map((g) => `${g.id} = ${g.nombre}`).join(", ")}). No son las categorías de Retador: para publicar usa categorias_retador.`,
+        },
         proveedor: { type: "string", enum: ["aliexpress", "cj"] },
         solo_listos: { type: "boolean", description: "Solo los que ya tienen ficha completa y envío a EE. UU. cotizado." },
         limite: { type: "integer", minimum: 1, maximum: 30, default: 15 },
@@ -285,7 +290,7 @@ const HERRAMIENTAS: Herramienta[] = [
       const { data: det } = await servicio.from("CatalogItemDetail").select("ficha,fetchedAt").eq("itemId", p.id).maybeSingle();
       const ficha: any = det?.ficha;
       const variantes: any[] = Array.isArray(ficha?.variantes) ? ficha.variantes : [];
-      const base = { producto_id: p.id, titulo: ficha?.titulo ?? p.title, proveedor: nombreProveedor(p.provider), enlace_proveedor: p.sourceUrl, categoria_proveedor: p.categoryName, valoracion: p.rating, popularidad: p.ordersCount };
+      const base = { producto_id: p.id, titulo: tituloLimpio(ficha?.titulo ?? p.title), proveedor: nombreProveedor(p.provider), enlace_proveedor: p.sourceUrl, categoria_proveedor: p.categoryName, valoracion: p.rating, popularidad: p.ordersCount };
       if (!variantes.length) return resultado({ ...base, ficha_completa: false, siguiente_paso: "Usa completar_ficha para traer variantes, existencias y peso." }, ["titulo"]);
       const envio = envioDeFicha(ficha);
       return resultado({

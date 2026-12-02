@@ -1,3 +1,4 @@
+import { decodificarEntidades } from "./entidades.ts";
 /**
  * Cliente del contrato DropshipPilot ⇄ Retador (docs/contrato-retador.md, versión 1), cifrado del token
  * y utilidades de contenido. Sin acceso a la base de datos: es solo lo que habla con Retador.
@@ -167,18 +168,19 @@ export function imagenPermitida(url: unknown): url is string {
   }
 }
 
-const ENTIDADES: Record<string, string> = { nbsp: " ", amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", "#39": "'" };
+export { decodificarEntidades };
 
 /** HTML del proveedor → texto plano (Retador no admite HTML en la descripción). */
 export function htmlATexto(html: string, max = 5000): string {
-  const texto = html
+  const sinEtiquetas = html
     .replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ")
     .replace(/<\s*br\s*\/?>/gi, "\n")
     .replace(/<\/(p|div|li|h[1-6]|tr)>/gi, "\n")
     .replace(/<li[^>]*>/gi, "• ")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&(#?\w+);/g, (m, e) => ENTIDADES[e] ?? (/^#\d+$/.test(e) ? String.fromCharCode(Number(e.slice(1))) : m))
-    .replace(/[ \t\f\v]+/g, " ")
+    .replace(/<[^>]+>/g, " ");
+  // Las entidades se traducen DESPUÉS de quitar las etiquetas: un «&lt;b&gt;» escrito como texto se queda como texto
+  const texto = decodificarEntidades(sinEtiquetas)
+    .replace(/[ \t\f\v\u00a0]+/g, " ")
     .replace(/ *\n */g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();

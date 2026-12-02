@@ -33,6 +33,7 @@ import {
   cifrar,
   descifrar,
   esSimulado,
+  decodificarEntidades,
   htmlATexto,
   imagenPermitida,
   llamarRetador,
@@ -337,7 +338,7 @@ function prepararVariantes(ficha: any, proveedor: "cj" | "aliexpress", tarifas: 
     // Sin stock no se publica (da igual si está en almacén o en fábrica) y tampoco sin envío cotizado desde donde sale
     const bloqueos: string[] = [];
     if (existencias.total === null) bloqueos.push("existencias (el proveedor no informa su stock)");
-    else if (existencias.total <= 0) bloqueos.push("existencias (sin stock ni en almacén ni en fábrica)");
+    else if (existencias.total <= 0) bloqueos.push(proveedor === "cj" ? "existencias (sin stock ni en el almacén de CJ ni en fábrica)" : "existencias (el proveedor no tiene unidades de esta variante)");
     else if (!hubVariante) bloqueos.push("envío cotizado desde el almacén que tiene el stock");
     const costeCalculado = costeParaPublicar(entrada);
     const faltan = bloqueos.length ? bloqueos : faltanParaPublicar(entrada);
@@ -365,7 +366,7 @@ function prepararVariantes(ficha: any, proveedor: "cj" | "aliexpress", tarifas: 
 function contenidoPorDefecto(item: any, ficha: any) {
   const imagenes: string[] = (Array.isArray(ficha.imagenes) ? ficha.imagenes : Array.isArray(item.images) ? item.images : []).filter(imagenPermitida).slice(0, 9);
   const html = typeof ficha.descripcionHtml === "string" ? ficha.descripcionHtml : item.description ?? "";
-  return { titulo: recortar(String(ficha.titulo ?? item.title ?? ""), 150), descripcion: htmlATexto(html), imagenes };
+  return { titulo: recortar(decodificarEntidades(String(ficha.titulo ?? item.title ?? "")), 150), descripcion: htmlATexto(html), imagenes };
 }
 
 function validarTitulo(t: unknown): string {

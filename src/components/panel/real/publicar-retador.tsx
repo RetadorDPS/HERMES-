@@ -19,7 +19,7 @@ import { reglaPredeterminada } from '@/lib/real/datos';
 import { ErrorTiendaRetador, llamarTienda, obtenerTiendaRetador, type CategoriaRetador, type TiendaRetador } from '@/lib/real/retador';
 import { esContratoV13, liquidacion, liquidacionEnvioIncluido, precioMinimoEnvioIncluido, precioMinimoSinPerdida } from '@/lib/retador/precios';
 import { sugerirCategoria } from '@/lib/retador/sugerir-categoria';
-import { descripcionInicial, maximoVariantes, MOTIVO_SIN_SKU, MOTIVO_SKU, preciosIniciales, revisarVariantes, type Preparacion, type VarianteServidor } from '@/lib/retador/plan-publicacion';
+import { descripcionInicial, tituloLimpio, maximoVariantes, MOTIVO_SIN_SKU, MOTIVO_SKU, preciosIniciales, revisarVariantes, type Preparacion, type VarianteServidor } from '@/lib/retador/plan-publicacion';
 import { cn } from '@/lib/utils';
 import { nombrePais } from '@/lib/paises';
 import { BloqueVincular } from './vincular-retador';
@@ -63,7 +63,7 @@ export function PublicarEnRetador({ itemId, titulo, categoriaProveedor, onClose 
         const { precios: iniciales, elegidas: marcadas } = preciosIniciales(p, regla ?? DEFAULT_RULE);
         setPrecios(iniciales);
         setElegidas(marcadas);
-        setTituloEdit(p.contenido.titulo);
+        setTituloEdit(tituloLimpio(p.contenido.titulo));
         // Retador exige una descripción de texto de 1 a 5000 caracteres: si el proveedor no trae ninguna, se parte del título (dato real) y se avisa
         const desc = descripcionInicial(p.contenido);
         setDescripcion(desc.texto);
@@ -307,7 +307,7 @@ export function PublicarEnRetador({ itemId, titulo, categoriaProveedor, onClose 
                   {admiteEnvioIncluido ? (
                     <div className="space-y-1.5 border-t border-white/[0.07] pt-2">
                       <p>
-                        <b>Envío incluido en el precio</b> (opcional, por país). En los países que marques tu comprador ve «Envío incluido en el precio» y no paga envío aparte: el envío sale de tu ganancia.
+                        <b>Envío gratis para el comprador</b> (envío incluido en tu precio; opcional, por país). En los países que marques tu comprador ve «Envío incluido en el precio» y no paga envío aparte: el envío sale de tu ganancia.
                         Recomendado: uno o pocos países.
                       </p>
                       {paisesConEnvio.length === 0 ? (
@@ -331,7 +331,7 @@ export function PublicarEnRetador({ itemId, titulo, categoriaProveedor, onClose 
                     <label className="flex items-start gap-2 opacity-60">
                       <input type="radio" disabled className="mt-0.5" />
                       <span>
-                        <b>Envío gratis para el comprador</b> (ya incluido en tu precio). <span className="text-amber-300">Muy pronto</span>: hace falta que Retador lo permita.
+                        <b>Envío gratis para el comprador</b> (incluido en tu precio): Retador no lo tiene activado ahora mismo para tu cuenta. Pulsa «Actualizar datos» en Tiendas y vuelve a abrir esta pantalla.
                       </span>
                     </label>
                   )}

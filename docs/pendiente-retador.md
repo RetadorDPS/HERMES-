@@ -104,4 +104,11 @@ Un producto de CJ publicado con solo el envío a EE. UU. cotizado en DropshipPil
 
 ## 4. Historial de envíos
 
-- (vacío: todavía no se ha enviado nada de esta lista)
+- 29/11/2026: Daniel envió el mensaje del punto 3 (con la línea de no tocar el proyecto de DropshipPilot).
+- 01/12/2026, respuesta del Claude de Retador (Retador v343, `main` 6ebfb1e; conector MCP en la rama `mcp/principal` 8f70547):
+  1. Un solo MCP ENCENDIDO en producción: ofrece nuestras herramientas como `dropship_*` (lee `tools/list` e `initialize` y los guarda 1 hora; «¿Permitir?» en lo que no es de solo lectura; nunca dos llamadas a la vez por vendedor; 145 s por llamada; freno de 600 llamadas por hora y vendedor; `retador_importar_y_publicar` remite a las nuestras para CJ/AliExpress). La firma la hace su base con el secreto de los avisos. Probado con la cuenta de Daniel: 14 herramientas, `initialize`, `mi_cuenta`, `mis_productos_en_retador`, `mi_catalogo` y `preparar_publicacion`. Nos pidieron limpiar entidades HTML y aclarar la lista de categorías de `mi_catalogo` → HECHO en v88.
+  2. Revisión comercial en curso (errores técnicos en inglés fuera, fuera «Stripe», «Fee», «Feed» y «VIP Access», quitado un hueco «Próximamente»; permisos de administración comprobados en el servidor). Falta el recorrido por persona y plan, correos, avisos, títulos y metadatos.
+  3. Categorías en producción: 18 y 263 subcategorías (nueva «juguetes»). Al publicar se manda el id de categoría y el nombre EXACTO de la subcategoría; la lista viva está en `dropship-config`. Falta el atributo «Para».
+  4. Envío: memoria de 24 h por variante del proveedor + cantidad + país compartida por todos; ficha con 1 unidad, carrito con la cantidad real, en vivo al pagar. Nuestro «envio» solo se usa para los días de las tarjetas. Pendiente en Retador: usar nuestro «envio» en la ficha y ampliar a 72 h, y qué pasa al agotarse el cupo del proveedor.
+  5. Confirmado: `envio_incluido` en `dropship-actualizar` y `peso_gramos` (Retador v24; el tramo a Cuba usa ese peso). 6. `dropship-eliminar` probado (200 y 409 la segunda vez). 7. Velocidad de su lado: `dropship-config` mediana 0,86 s y máximo 2,4 s; `dropship-estado` 0,65 y 1,6; lo lento es `dropship-publicar` (mediana 9 s) porque cotiza. 8. El envío gratis para el comprador ES `envio_incluido` → quitado el «Muy pronto» en v88.
+  Siguiente fase (Daniel): marketing con lo que ya funciona; dejar estable «buscar → añadir → preparar → publicar» desde el asistente (probado en v88 hasta preparar; publicar NO probado de verdad todavía).
