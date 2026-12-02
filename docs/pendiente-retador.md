@@ -17,6 +17,8 @@ Al enviarlo: copiar el bloque del punto 3 (es UN solo mensaje) y apuntar aquí l
 | 7 | `dropship-eliminar` | Comprobarla con un producto de prueba (sin probar en vivo desde el 2/11/2026) | Sin enviar |
 | 8 | Velocidad | `dropship-config` y `dropship-estado` tardaron 12 a 16 s cada una (28/11/2026) | Sin enviar |
 | 9 | Envío gratis para el comprador | Permitirlo por producto (la parte de DropshipPilot ya está escrita) | Sin enviar |
+| 10 | Abrir DropshipPilot desde Retador | Botón «DropshipPilot» en el menú del vendedor de Retador que abre la app ya con la sesión iniciada (enlace firmado de un solo uso, como la vinculación), en la misma pestaña y no dentro de un marco: dentro de un marco no funcionan el acceso con Google ni el aviso de «Instalar la app». Si Retador tiene app Android propia, abrir DropshipPilot en el navegador del teléfono para que salga «Instalar». | Propuesta, sin enviar |
+| 11 | Proveedores nuevos | Acordar que los conectores de CATÁLOGO viven en DropshipPilot y los de COMPRA en Retador, con un contrato común (`docs/proveedores-registro-y-plan.md`) | Propuesta, sin enviar |
 
 ## 2. Por qué cada punto (datos reales)
 
