@@ -14,12 +14,14 @@
  *    por la vía interna con la clave de servicio) y la llamada la hace cada una con su propia lógica. Nunca se tocan entre sí.
  *  · Si la ficha o la cotización ya están al día en el catálogo común, NO se llama al proveedor y NO se gasta cupo.
  *  · Se gasta el cupo antes de llamar (todo o nada) y se DEVUELVE si el proveedor falla.
+ *  · Las respuestas de búsqueda se comprueban con el contrato común (`_compartido/conector.ts`); lo que no lo cumple solo se anota en el registro.
  *  · Nunca dos consultas a la vez contra el mismo proveedor (turno con caducidad): AliExpress corta con `AppApiCallLimit` si se llama en paralelo.
  *  · El administrador no tiene límite de plan (usa las mismas herramientas para mantener el catálogo). Tampoco las personas marcadas en la tabla privada
  *    `UsuarioSinLimite` (solo el administrador las marca): sin límite de cupo, pero sin ningún otro permiso de administrador.
  */
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { problemasBusqueda } from "../_compartido/conector.ts";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -205,6 +207,9 @@ Deno.serve(async (req) => {
         gastado = false;
         return responder({ ...respuestaPublica(r, esAdmin), ok: false, codigo: "proveedor", devuelto: true, ...(esAdmin && r?.forma ? { forma: r.forma } : {}) });
       }
+      // Contrato común de conectores (`_compartido/conector.ts`): SOLO se anota en el registro si la respuesta no lo cumple; no cambia nada de lo que se responde
+      const fueraDeContrato = problemasBusqueda(r);
+      if (fueraDeContrato.length) console.warn(`contrato_conector ${proveedor} buscar: ${fueraDeContrato.length} problemas`, fueraDeContrato.slice(0, 5));
       const guardar = { buscado: r.buscado ?? palabra, total: r.total ?? null, hayMas: Boolean(r.hayMas), ordenAplicado: orden === "relevancia" || r.ordenAplicado !== false, resultados: Array.isArray(r.resultados) ? r.resultados : [] };
       await servicio.from("BusquedaProveedor").upsert({ proveedor, clave, respuesta: guardar, creadoEn: new Date().toISOString() }, { onConflict: "proveedor,clave" });
       // Limpieza barata: las búsquedas de hace más de 2 días ya no sirven

@@ -100,6 +100,20 @@ con lo que ya existe en Retador.
 - Buscador universal: pregunta a los proveedores activos en serie, con cupo y caché, y junta resultados en el catálogo
   maestro (el mismo producto de dos proveedores se agrupa y se comparan precio, envío y plazo).
 
+*Estado a 05/12/2026 (v91):*
+- HECHO: contrato común en `docs/contrato-conectores.md`, con su código (`supabase/functions/_compartido/conector.ts`) y
+  pruebas con datos reales (`tests/conectores/`). CJ y AliExpress lo cumplen TAL COMO ESTÁN: comprobado sin llamar a los
+  proveedores con las 189 fichas reales de la base y las 468 respuestas de búsqueda de AliExpress en caché. La puerta
+  central anota en el registro cualquier búsqueda que no lo cumpla, sin cambiar lo que responde.
+- HECHO: tablas `Proveedor` y `ProveedorCapacidad` (solo administrador). CJ y AliExpress activos con búsqueda, importar,
+  ficha, envío, existencias y vigilancia «verificada»; pedido, pago y seguimiento «por verificar» (los hace Retador y aún no
+  ha habido ninguna venta). Los otros 15 proveedores del registro, inactivos y todo «por verificar».
+- HECHO: buscador «Los dos»: pregunta a AliExpress y después a CJ, en serie, con el cupo y la caché de siempre.
+- NO HECHO, a propósito: agrupar «el mismo producto» de dos proveedores. Las APIs no dan un código común (ni código de
+  barras), y juntarlos por parecido del título mezclaría productos distintos. Cada tarjeta dice de qué proveedor es y la
+  comparación de precio y envío se hace en su ficha. Se podrá agrupar cuando un proveedor dé un código común.
+- PREPARADO: `docs/lista-primera-venta.md` con los 10 pasos de una venta y qué hacer cuando llegue la primera.
+
 **Fase C — Trámites de acceso (sin coste; los envía Daniel, Claude los prepara)**
 - Solicitudes y correos para Alibaba ICBU-DropShipping, Yiwugo (overseas@yiwugo.com), EPROLO, Banggood, TVCMALL, HyperSKU y
   SUNSKY, con las mismas preguntas para todos: catálogo por API, existencias, envío por país, pedido y pago automático por

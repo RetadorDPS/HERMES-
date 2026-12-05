@@ -1,15 +1,15 @@
 // Empaqueta una función de Supabase en UN solo archivo y lo deja en `supabase/paquetes/<funcion>.js`.
 // Para qué: desplegar sin copiar a mano cien mil caracteres. El archivo se sube al repositorio (público) y la función desplegada
 // solo tiene una línea que lo importa desde ESE commit (dirección fija de jsDelivr, no cambia aunque cambie `main`):
-//   import 'https://cdn.jsdelivr.net/gh/RetadorDPS/hermes-@<commit>/supabase/paquetes/<funcion>.js';
-// Supabase descarga y empaqueta el archivo al desplegar; después no depende de jsDelivr.
-// Uso: node scripts/desplegar/empaquetar.mjs retador-tienda | mcp
+//   import 'https://raw.githubusercontent.com/RetadorDPS/HERMES-/<commit completo>/supabase/paquetes/<funcion>.js';
+// Supabase descarga y empaqueta el archivo al desplegar; después no depende de GitHub.
+// Uso: node scripts/desplegar/empaquetar.mjs retador-tienda | mcp | acciones-usuario
 import { build } from 'esbuild';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const funcion = process.argv[2];
-const admitidas = ['retador-tienda', 'mcp'];
+const admitidas = ['retador-tienda', 'mcp', 'acciones-usuario'];
 if (!admitidas.includes(funcion)) {
   console.error(`Indica la función: ${admitidas.join(' | ')}`);
   process.exit(1);

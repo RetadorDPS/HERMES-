@@ -22,6 +22,8 @@ export interface ResultadoBusqueda {
   url: string;
   /** Si ya está en el catálogo común, su identificador (abre la ficha) */
   itemId: string | null;
+  /** De qué proveedor viene (en «Los dos» salen mezclados) */
+  proveedor: ProveedorBusqueda;
 }
 
 export interface PaginaBusqueda {
@@ -85,6 +87,7 @@ export async function buscarEnProveedor(proveedor: ProveedorBusqueda, palabra: s
       stock: typeof r.stock === 'number' ? r.stock : null,
       url: String(r.url ?? ''),
       itemId: r.itemId ?? null,
+      proveedor,
     })),
     ordenAplicado: d.ordenAplicado !== false,
     gastado: Number(d.gastado ?? 0),
@@ -139,4 +142,54 @@ export async function cupoPreparar(): Promise<CupoPreparar> {
   const d = await invocar<any>({ accion: 'uso' });
   const leer = (x: any) => (typeof x?.restanteVentana === 'number' && typeof x?.restanteDia === 'number' ? { restanteVentana: x.restanteVentana, restanteDia: x.restanteDia } : null);
   return { ilimitado: Boolean(d?.ilimitado), fichas: leer(d?.limites?.FICHA), cotizaciones: leer(d?.limites?.COTIZACION_ENVIO) };
+}
+
+/** Orden en el que «Los dos» pregunta a los proveedores: de uno en uno, nunca a la vez. */
+export const PROVEEDORES_EN_SERIE: ProveedorBusqueda[] = ['ALIEXPRESS', 'CJ_DROPSHIPPING'];
+
+/** Clave única de un resultado (el mismo número de producto podría existir en dos proveedores). */
+export const claveResultado = (r: Pick<ResultadoBusqueda, 'proveedor' | 'externalId'>) => `${r.proveedor}:${r.externalId}`;
+
+export type ResultadoDeProveedor = { proveedor: ProveedorBusqueda; pagina: PaginaBusqueda | null; error: string | null };
+
+/**
+ * Busca en varios proveedores EN SERIE (uno detrás de otro, nunca a la vez), con el mismo cupo y la misma caché que la
+ * búsqueda de uno: cada proveedor gasta su propia búsqueda la primera vez y nada si se repite en 24 horas o se baja de
+ * página. Si uno falla, los demás siguen y su error se devuelve aparte.
+ */
+export async function buscarEnSerie(
+  peticiones: { proveedor: ProveedorBusqueda; pagina: number }[],
+  palabra: string,
+  buscarUno: typeof buscarEnProveedor = buscarEnProveedor,
+): Promise<ResultadoDeProveedor[]> {
+  const salida: ResultadoDeProveedor[] = [];
+  for (const { proveedor, pagina } of peticiones) {
+    try {
+      salida.push({ proveedor, pagina: await buscarUno(proveedor, palabra, pagina), error: null });
+    } catch (e) {
+      salida.push({ proveedor, pagina: null, error: (e as Error).message });
+    }
+  }
+  return salida;
+}
+
+/**
+ * Junta los resultados de varios proveedores intercalándolos (1.º de uno, 1.º del otro…), sin repetir. NO agrupa «el
+ * mismo producto» de dos proveedores: no comparten un código común y juntarlos por parecido del título podría mezclar
+ * productos distintos.
+ */
+export function intercalar(listas: ResultadoBusqueda[][]): ResultadoBusqueda[] {
+  const salida: ResultadoBusqueda[] = [];
+  const vistos = new Set<string>();
+  const largo = Math.max(0, ...listas.map((l) => l.length));
+  for (let i = 0; i < largo; i++) {
+    for (const l of listas) {
+      const r = l[i];
+      if (r && !vistos.has(claveResultado(r))) {
+        vistos.add(claveResultado(r));
+        salida.push(r);
+      }
+    }
+  }
+  return salida;
 }

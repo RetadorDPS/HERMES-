@@ -1,0 +1,525 @@
+{
+ "nota": "Datos REALES recortados de la base (fichas de CatalogItemDetail y búsquedas guardadas en BusquedaProveedor), leídos el 05/12/2026. Sirven para comprobar que CJ y AliExpress cumplen el contrato común sin llamar a ningún proveedor.",
+ "fichas": [
+  {
+   "ficha": {
+    "pid": "1005012860832274",
+    "sku": null,
+    "peso": {
+     "gramos": 113,
+     "conEmbalaje": null
+    },
+    "tipo": "onSelling",
+    "envio": {
+     "origen": null,
+     "porOrigen": {
+      "CN": {
+       "ES": {
+        "opciones": [
+         {
+          "gratis": false,
+          "nombre": "Envío Premium con Selección AliExpress",
+          "origen": "CN",
+          "precio": 1.99,
+          "diasMax": 14,
+          "diasMin": 9,
+          "textoDias": "13 - 18 de DIC",
+          "gratisDesde": "US $10.00"
+         }
+        ],
+        "variante": "12000059561394356",
+        "actualizado": "2026-12-04T16:33:48.568Z"
+       },
+       "US": {
+        "opciones": [
+         {
+          "gratis": false,
+          "nombre": "AliExpress Selection Standard",
+          "origen": "CN",
+          "precio": 1.99,
+          "diasMax": 13,
+          "diasMin": 7,
+          "textoDias": "11 - 17 de DIC",
+          "gratisDesde": "$0.00"
+         }
+        ],
+        "variante": "12000059561394356",
+        "actualizado": "2026-12-04T16:33:14.708Z"
+       }
+      }
+     },
+     "sinServicio": {}
+    },
+    "enlace": "https://www.aliexpress.com/item/1005012860832274.html",
+    "precio": {
+     "max": 3.79,
+     "min": 3.29,
+     "pais": "US",
+     "moneda": "USD",
+     "consultado": "2026-12-05T17:20:07.981Z"
+    },
+    "titulo": "Botella de agua portátil esférica para perros, con tazón de silicona plegable, dispensador de agua con reflujo para caminar, hacer senderismo y acampar.",
+    "unidad": null,
+    "resenas": {
+     "media": 4.5,
+     "total": 4
+    },
+    "imagenes": [
+     "https://ae01.alicdn.com/kf/S9af9b705899646de84293e9af9491141Z.png"
+    ],
+    "almacenes": [],
+    "categoria": {
+     "id": 200003781,
+     "ruta": []
+    },
+    "proveedor": "ALIEXPRESS",
+    "variantes": [
+     {
+      "sku": "14:1052",
+      "vid": "12000059561394357",
+      "clave": "14:1052",
+      "stock": [
+       {
+        "cj": null,
+        "pais": null,
+        "total": 2,
+        "fabrica": null
+       }
+      ],
+      "altoMm": 90,
+      "imagen": "https://ae01.alicdn.com/kf/S48398c359b734e989c2749c6b5d318e26.png",
+      "nombre": "Rosa",
+      "precio": 3.79,
+      "anchoMm": 90,
+      "largoMm": 100,
+      "pesoGramos": 113
+     },
+     {
+      "sku": "14:173",
+      "vid": "12000059561394356",
+      "clave": "14:173",
+      "stock": [
+       {
+        "cj": null,
+        "pais": null,
+        "total": 4,
+        "fabrica": null
+       }
+      ],
+      "altoMm": 90,
+      "imagen": "https://ae01.alicdn.com/kf/Sb531b75ff63d4028874824e4b32c6d44F.png",
+      "nombre": "Azul",
+      "precio": 3.29,
+      "anchoMm": 90,
+      "largoMm": 100,
+      "pesoGramos": 113
+     }
+    ],
+    "actualizado": "2026-12-05T17:20:07.981Z",
+    "precioSugeridoCj": null
+   },
+   "proveedor": "ALIEXPRESS"
+  },
+  {
+   "ficha": {
+    "pid": "3256809206188935",
+    "sku": null,
+    "peso": {
+     "gramos": 172,
+     "conEmbalaje": null
+    },
+    "tipo": "onSelling",
+    "envio": {
+     "origen": null,
+     "porOrigen": {
+      "CN": {
+       "ES": {
+        "opciones": [
+         {
+          "gratis": false,
+          "nombre": "Envío Premium con Selección AliExpress",
+          "origen": "CN",
+          "precio": 1.99,
+          "diasMax": 10,
+          "diasMin": 5,
+          "textoDias": "06 - 11 de NOV",
+          "gratisDesde": "US $10.00"
+         }
+        ],
+        "variante": "12000048962231983",
+        "actualizado": "2026-11-01T06:47:18.380Z"
+       },
+       "US": {
+        "opciones": [
+         {
+          "gratis": false,
+          "nombre": "AliExpress Selection Standard",
+          "origen": "CN",
+          "precio": 1.99,
+          "diasMax": 11,
+          "diasMin": 6,
+          "textoDias": "06 - 11 de NOV",
+          "gratisDesde": "$0.00"
+         }
+        ],
+        "variante": "12000048962231983",
+        "actualizado": "2026-11-01T06:47:23.589Z"
+       }
+      }
+     },
+     "sinServicio": {
+      "CU": {
+       "error": "AliExpress no devolvió ningún método de envío para este país",
+       "variante": "12000048962231983",
+       "actualizado": "2026-10-26T01:20:59.131Z"
+      },
+      "DE": {
+       "error": "AliExpress no devolvió ningún método de envío para este país",
+       "variante": "12000048962231983",
+       "actualizado": "2026-11-01T06:47:29.297Z"
+      }
+     }
+    },
+    "enlace": "https://www.aliexpress.com/item/3256809206188935.html",
+    "precio": {
+     "max": 7.68,
+     "min": 7.6,
+     "pais": "CU",
+     "moneda": "USD",
+     "consultado": "2026-12-05T15:20:09.088Z"
+    },
+    "titulo": "Depiladora eléctrica de doble cabezal para mujer, afeitadora indolora recargable para zonas privadas corporales, Bikini, recorte suave",
+    "unidad": null,
+    "resenas": {
+     "media": 4.3,
+     "total": 256
+    },
+    "imagenes": [
+     "https://ae01.alicdn.com/kf/S12f44f6ecb1b4a77a7cc9e86b6d04b4fW.jpg"
+    ],
+    "almacenes": [],
+    "categoria": {
+     "id": 200001213,
+     "ruta": []
+    },
+    "proveedor": "ALIEXPRESS",
+    "variantes": [
+     {
+      "sku": "14:193#PINK",
+      "vid": "12000048962231983",
+      "clave": "14:193#PINK",
+      "stock": [
+       {
+        "cj": null,
+        "pais": null,
+        "total": 9,
+        "fabrica": null
+       }
+      ],
+      "altoMm": 40,
+      "imagen": "https://ae01.alicdn.com/kf/Sa752d41459e64159a5755de014312f19A.jpg",
+      "nombre": "PINK",
+      "precio": 7.6,
+      "anchoMm": 130,
+      "largoMm": 190,
+      "pesoGramos": 172
+     },
+     {
+      "sku": "14:10#WHITE",
+      "vid": "12000048962231985",
+      "clave": "14:10#WHITE",
+      "stock": [
+       {
+        "cj": null,
+        "pais": null,
+        "total": 5,
+        "fabrica": null
+       }
+      ],
+      "altoMm": 40,
+      "imagen": "https://ae01.alicdn.com/kf/Sdda28a6575e749df986dc61bbc65dfeeY.jpg",
+      "nombre": "WHITE",
+      "precio": 7.68,
+      "anchoMm": 130,
+      "largoMm": 190,
+      "pesoGramos": 172
+     }
+    ],
+    "actualizado": "2026-12-05T15:20:09.088Z",
+    "precioSugeridoCj": null
+   },
+   "proveedor": "ALIEXPRESS"
+  },
+  {
+   "ficha": {
+    "pid": "1665166365889662976",
+    "sku": "CJYD1770616",
+    "peso": {
+     "gramos": null,
+     "conEmbalaje": "880.00-936.00"
+    },
+    "tipo": "ORDINARY_PRODUCT",
+    "envio": {
+     "origen": null,
+     "porOrigen": {
+      "CN": {
+       "ES": {
+        "opciones": [
+         {
+          "nombre": "CJPacket Eub Special Line",
+          "precio": 21.38,
+          "diasMax": 16,
+          "diasMin": 13,
+          "textoDias": "13-16"
+         }
+        ],
+        "variante": "2506120312191609900",
+        "actualizado": "2026-11-25T02:10:08.555Z"
+       },
+       "US": {
+        "opciones": [
+         {
+          "nombre": "CJPacket SP Sensitive",
+          "precio": 18.1,
+          "diasMax": 13,
+          "diasMin": 7,
+          "textoDias": "7-13"
+         }
+        ],
+        "variante": "2506120312191609900",
+        "actualizado": "2026-11-25T01:00:11.024Z"
+       }
+      }
+     },
+     "sinServicio": {}
+    },
+    "enlace": "https://cjdropshipping.com/product/-p-1665166365889662976.html",
+    "precio": {
+     "max": 7.89,
+     "min": 7.76,
+     "moneda": "USD"
+    },
+    "titulo": "Air Conditioner Air Cooler Fan Water Cooling Fan Air Conditioning For Room Office Portable Air Conditioner Cars",
+    "unidad": null,
+    "resenas": {
+     "media": 3.56,
+     "total": 16
+    },
+    "imagenes": [
+     "https://cf.cjdropshipping.com/2809b8ec-9e5c-459e-adc0-d6d75f97cff9.jpg"
+    ],
+    "almacenes": [
+     {
+      "cj": 0,
+      "vid": null,
+      "pais": "CN",
+      "total": 18959,
+      "almacen": "China Warehouse",
+      "fabrica": 18959
+     }
+    ],
+    "categoria": {
+     "id": "C1394E10-1EDF-4107-AA93-F142B44C3136",
+     "ruta": [
+      "Home, Garden & Furniture > Home Storage > Storage Bottles & Jars"
+     ]
+    },
+    "proveedor": "CJ_DROPSHIPPING",
+    "variantes": [
+     {
+      "sku": "CJYD177061601AZ",
+      "vid": "1665166365977743360",
+      "clave": "Ivory White-L7 Humidifying Air Cooler",
+      "stock": [
+       {
+        "cj": 0,
+        "pais": "CN",
+        "total": 13855,
+        "fabrica": 13855
+       }
+      ],
+      "altoMm": 225,
+      "imagen": "https://cf.cjdropshipping.com/quick/product/b08e3a55-0f55-442b-8355-85b43df714d4.jpg",
+      "nombre": "Ivory White-L7 Humidifying Air Cooler",
+      "precio": 7.89,
+      "anchoMm": 120,
+      "largoMm": 167,
+      "volumen": 4509000,
+      "estandar": "long=167,width=120,height=225",
+      "propiedad": "[]",
+      "pesoGramos": 880
+     },
+     {
+      "sku": "CJYD177061602BY",
+      "vid": "2506120312191609900",
+      "clave": "Ivory White-Digital display L8",
+      "stock": [
+       {
+        "cj": 0,
+        "pais": "CN",
+        "total": 5104,
+        "fabrica": 5104
+       }
+      ],
+      "altoMm": 225,
+      "imagen": "https://oss-cf.cjdropshipping.com/product/2025/06/12/03/7c540b1c-2fad-484f-b0c0-a29b60548052.jpg",
+      "nombre": "Ivory White-Digital display L8",
+      "precio": 7.76,
+      "anchoMm": 120,
+      "largoMm": 167,
+      "volumen": 4509000,
+      "estandar": "long=167,width=120,height=225",
+      "propiedad": "[]",
+      "pesoGramos": 936
+     }
+    ],
+    "actualizado": "2026-12-01T23:10:13.276Z",
+    "precioSugeridoCj": "44.39 - 201.51"
+   },
+   "proveedor": "CJ_DROPSHIPPING"
+  },
+  {
+   "ficha": {
+    "pid": "1598607168314953728",
+    "sku": "CJJT1626220",
+    "peso": {
+     "gramos": 200,
+     "conEmbalaje": "200"
+    },
+    "tipo": "SUPPLIER_PRODUCT",
+    "envio": {
+     "origen": null,
+     "porOrigen": {
+      "CN": {
+       "US": {
+        "opciones": [
+         {
+          "nombre": "CJPacket Sensitive Pro",
+          "precio": 8.73,
+          "diasMax": 11,
+          "diasMin": 5,
+          "textoDias": "5-11"
+         }
+        ],
+        "variante": "1598607168348508161",
+        "actualizado": "2026-11-19T22:40:10.097Z"
+       }
+      }
+     },
+     "sinServicio": {}
+    },
+    "enlace": "https://cjdropshipping.com/product/-p-1598607168314953728.html",
+    "precio": {
+     "max": 6.88,
+     "min": 6.88,
+     "moneda": "USD"
+    },
+    "titulo": "Creative Note Board Creative Led Night Light USB Message Board Holiday Light With Pen Gift For Children Girlfriend Decoration Night Lamp",
+    "unidad": null,
+    "resenas": {
+     "media": 5,
+     "total": 12
+    },
+    "imagenes": [
+     "https://cf.cjdropshipping.com/1e288b3c-b238-47f1-8087-ca3ae2d92709.jpg"
+    ],
+    "almacenes": [
+     {
+      "cj": 0,
+      "vid": null,
+      "pais": "CN",
+      "total": 22417,
+      "almacen": "China Warehouse",
+      "fabrica": 22417
+     }
+    ],
+    "categoria": {
+     "id": "87CF251F-8D11-4DE0-A154-9694D9858EB3",
+     "ruta": [
+      "Home, Garden & Furniture",
+      "Home Storage",
+      "Home Office Storage"
+     ]
+    },
+    "proveedor": "CJ_DROPSHIPPING",
+    "variantes": [
+     {
+      "sku": "CJJT1626220-Horizontal rectangle",
+      "vid": "1598607168348508161",
+      "clave": "Horizontal rectangle",
+      "stock": [
+       {
+        "cj": 0,
+        "pais": "CN",
+        "total": 11951,
+        "fabrica": 11951
+       }
+      ],
+      "altoMm": 5,
+      "imagen": "https://cf.cjdropshipping.com/1e288b3c-b238-47f1-8087-ca3ae2d92709.jpg",
+      "nombre": "Horizontal rectangle",
+      "precio": 6.88,
+      "anchoMm": 15,
+      "largoMm": 20,
+      "volumen": 1500,
+      "estandar": "long=20,width=15,height=5",
+      "propiedad": null,
+      "pesoGramos": 200
+     },
+     {
+      "sku": "CJJT162622006FU",
+      "vid": "1860889235013128192",
+      "clave": "Vertical Large",
+      "stock": [
+       {
+        "cj": 0,
+        "pais": "CN",
+        "total": 10466,
+        "fabrica": 10466
+       }
+      ],
+      "altoMm": 5,
+      "imagen": "https://cf.cjdropshipping.com/f5bb4d53-b4e7-4ed7-99ed-2e1f340688d1.jpg",
+      "nombre": "Vertical Large",
+      "precio": 6.88,
+      "anchoMm": 15,
+      "largoMm": 20,
+      "volumen": 1500,
+      "estandar": "long=20,width=15,height=5",
+      "propiedad": null,
+      "pesoGramos": 200
+     }
+    ],
+    "actualizado": "2026-12-01T04:30:21.738Z",
+    "precioSugeridoCj": "50.92 - 63.67"
+   },
+   "proveedor": "CJ_DROPSHIPPING"
+  }
+ ],
+ "busquedas": {
+  "ALIEXPRESS": [
+   {
+    "url": "https://www.aliexpress.com/item/1005005786319763.html",
+    "stock": null,
+    "imagen": "https://ae-pic-a1.aliexpress-media.com/kf/S66897fed4ee84601b4900aee757e2c96S.jpg",
+    "titulo": "Alfombra refrescante para perros, ideal para el verano, cama fría para mascotas",
+    "categoria": null,
+    "precioUsd": 2.95,
+    "externalId": "1005005786319763",
+    "valoracion": 4.6,
+    "popularidad": 10000
+   },
+   {
+    "url": "https://www.aliexpress.com/item/1005013137752132.html",
+    "stock": null,
+    "imagen": "https://ae-pic-a1.aliexpress-media.com/kf/S7e660c0e81f5443992249eafbfac36857.jpg",
+    "titulo": "Botella de agua de silicona para mascotas, dispensador de agua portátil para perros",
+    "categoria": null,
+    "precioUsd": 2.36,
+    "externalId": "1005013137752132",
+    "valoracion": 5,
+    "popularidad": 7
+   }
+  ]
+ }
+}

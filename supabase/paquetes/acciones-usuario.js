@@ -1,0 +1,264 @@
+// Paquete GENERADO con: node scripts/desplegar/empaquetar.mjs acciones-usuario (no editar a mano)
+// supabase/functions/acciones-usuario/index.ts
+import { createClient } from "jsr:@supabase/supabase-js@2";
+
+// supabase/functions/_compartido/conector.ts
+var esTexto = (x) => typeof x === "string" && x.trim().length > 0;
+var esPositivoONulo = (x) => x === null || typeof x === "number" && Number.isFinite(x) && x >= 0;
+var esHttps = (x) => typeof x === "string" && /^https:\/\//i.test(x);
+function problemasResultado(r) {
+  const p = [];
+  const x = r;
+  if (!x || typeof x !== "object") return ["no es un objeto"];
+  if (!esTexto(x.externalId)) p.push("externalId vacío");
+  if (!esTexto(x.titulo)) p.push("titulo vacío");
+  if (!(x.imagen === null || esHttps(x.imagen))) p.push("imagen no es https ni null");
+  if (!(x.precioUsd === null || typeof x.precioUsd === "number" && x.precioUsd > 0)) p.push("precioUsd debe ser > 0 o null");
+  if (!esPositivoONulo(x.popularidad)) p.push("popularidad debe ser ≥ 0 o null");
+  if (x.valoracion !== void 0 && !(x.valoracion === null || typeof x.valoracion === "number" && x.valoracion >= 0 && x.valoracion <= 5)) p.push("valoracion fuera de 0 a 5");
+  if (!(x.categoria === null || typeof x.categoria === "string")) p.push("categoria debe ser texto o null");
+  if (!esPositivoONulo(x.stock)) p.push("stock debe ser ≥ 0 o null");
+  if (!esHttps(x.url)) p.push("url no es https");
+  return p;
+}
+function problemasBusqueda(r) {
+  const x = r;
+  if (!x || typeof x !== "object") return ["no es un objeto"];
+  if (typeof x.ok !== "boolean") return ["falta ok"];
+  if (!x.ok) return esTexto(x.error) ? [] : ["ok:false sin error para personas"];
+  if (!Array.isArray(x.resultados)) return ["resultados no es una lista"];
+  const p = [];
+  x.resultados.forEach((res, i) => problemasResultado(res).forEach((m) => p.push(`resultado ${i}: ${m}`)));
+  const ids = x.resultados.map((r2) => String(r2?.externalId));
+  if (new Set(ids).size !== ids.length) p.push("externalId repetido en la misma página");
+  return p;
+}
+
+// supabase/functions/acciones-usuario/index.ts
+var CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS"
+};
+var responder = (cuerpo, estado = 200) => new Response(JSON.stringify(cuerpo), { status: estado, headers: { ...CORS, "Content-Type": "application/json" } });
+var servicio = createClient(Deno.env.get("SUPABASE_URL"), Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
+var FUNCION_DE_PROVEEDOR = { CJ_DROPSHIPPING: "cj-catalogo", ALIEXPRESS: "ali-catalogo" };
+var FICHA_VIGENTE_MS = 14 * 24 * 36e5;
+var COTIZACION_VIGENTE_MS = 7 * 24 * 36e5;
+var MAX_PAISES = 12;
+var TURNO_SEGUNDOS = 120;
+var NOMBRE_ACCION = { FICHA: "completar fichas", COTIZACION_ENVIO: "cotizar envíos", BUSQUEDA: "buscar en los proveedores", IMPORTACION: "añadir productos" };
+var CACHE_BUSQUEDA_MS = 24 * 36e5;
+var PAGINAS_BUSQUEDA = 15;
+var CAPACIDAD_SIN_LIMITE = { productosPorTanda: 20, paginasPorBusqueda: PAGINAS_BUSQUEDA };
+async function capacidadDe(plan, sinLimite) {
+  if (sinLimite) return CAPACIDAD_SIN_LIMITE;
+  const { data } = await servicio.from("PlanCapacidad").select("productosPorTanda,paginasPorBusqueda").eq("plan", plan).maybeSingle();
+  return {
+    productosPorTanda: Math.min(Number(data?.productosPorTanda ?? 5), CAPACIDAD_SIN_LIMITE.productosPorTanda),
+    paginasPorBusqueda: Math.min(Number(data?.paginasPorBusqueda ?? 3), PAGINAS_BUSQUEDA)
+  };
+}
+var normalizarBusqueda = (t) => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().slice(0, 80);
+function mensajeDeCuota(tipo, c) {
+  const que = NOMBRE_ACCION[tipo] ?? "esta acción";
+  if (c?.motivo === "dia") return `Has llegado al límite de hoy para ${que} (${c.usadoDia} de ${c.limiteDia}). Mañana se renueva; si necesitas más, sube de plan.`;
+  if (c?.motivo === "ventana") {
+    return c.ventana === "TOTAL" ? `Has gastado todo lo que incluye tu prueba para ${que} (${c.usadoVentana} de ${c.limiteVentana}). Sube de plan para seguir.` : `Has llegado al límite de este mes para ${que} (${c.usadoVentana} de ${c.limiteVentana}). Se renueva el mes que viene; si necesitas más, sube de plan.`;
+  }
+  return "No se pudo comprobar tu límite. Inténtalo de nuevo en un momento.";
+}
+function paisesCotizadosVigentes(ficha) {
+  const vistos = /* @__PURE__ */ new Set();
+  const porOrigen = ficha?.envio?.porOrigen ?? {};
+  for (const origen of Object.values(porOrigen)) {
+    for (const [pais, q] of Object.entries(origen ?? {})) {
+      const t = Date.parse(String(q?.actualizado ?? ""));
+      if (Number.isFinite(t) && Date.now() - t < COTIZACION_VIGENTE_MS) vistos.add(pais.toUpperCase());
+    }
+  }
+  for (const [pais, q] of Object.entries(ficha?.envio?.sinServicio ?? {})) {
+    const t = Date.parse(String(q?.actualizado ?? ""));
+    if (Number.isFinite(t) && Date.now() - t < COTIZACION_VIGENTE_MS) vistos.add(pais.toUpperCase());
+  }
+  return vistos;
+}
+var MENSAJE_DE_CLAVES = /api.?key|clave|token|unauthori|expired|invalid|secret|appkey|signature|permission|forbidden/i;
+var MENSAJE_GENERICO = "El proveedor no está disponible ahora mismo. Inténtalo más tarde.";
+function respuestaPublica(r, esAdmin) {
+  const limpio = (t) => esAdmin || !MENSAJE_DE_CLAVES.test(String(t ?? "")) ? String(t ?? "") : MENSAJE_GENERICO;
+  const salida = { ok: Boolean(r?.ok) };
+  if (typeof r?.mensaje === "string") salida.mensaje = limpio(r.mensaje);
+  if (typeof r?.error === "string") salida.error = limpio(r.error);
+  if (Array.isArray(r?.avisos)) salida.avisos = r.avisos.slice(0, 5).map(limpio);
+  if (Array.isArray(r?.informe)) {
+    salida.informe = r.informe.slice(0, 5).map((i) => ({ id: i?.id, ok: i?.ok !== false, ...i?.error ? { error: limpio(i.error) } : {}, ...Array.isArray(i?.avisos) ? { avisos: i.avisos.slice(0, 3).map(limpio) } : {} }));
+  }
+  if (r?.devuelto) salida.devuelto = true;
+  return salida;
+}
+async function llamarProveedor(provider, cuerpo) {
+  const funcion = FUNCION_DE_PROVEEDOR[provider];
+  if (!funcion) return { ok: false, error: "Ese producto no es de un proveedor admitido" };
+  const r = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/${funcion}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}` },
+    body: JSON.stringify(cuerpo),
+    signal: AbortSignal.timeout(14e4)
+  });
+  return await r.json().catch(() => ({ ok: false, error: "El proveedor no respondió con datos válidos" }));
+}
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
+  if (req.method !== "POST") return responder({ ok: false, error: "Usa POST" }, 405);
+  const jwt = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
+  const interna = jwt !== "" && jwt === Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  const uid = interna ? req.headers.get("x-usuario") ?? void 0 : (await servicio.auth.getUser(jwt)).data?.user?.id;
+  if (!uid) return responder({ ok: false, codigo: "sesion", error: "Sesión no válida" }, 401);
+  const cuerpo = await req.json().catch(() => ({}));
+  const accion = String(cuerpo?.accion ?? "");
+  const { data: yo } = await servicio.from("User").select("role,plan").eq("id", uid).maybeSingle();
+  if (!yo) return responder({ ok: false, codigo: "sesion", error: "No se encontró tu cuenta" }, 401);
+  const esAdmin = yo.role === "ADMIN";
+  const { data: marcaSinLimite } = await servicio.from("UsuarioSinLimite").select("userId").eq("userId", uid).maybeSingle();
+  const sinLimite = esAdmin || Boolean(marcaSinLimite);
+  if (accion === "uso") {
+    const { data: limites } = await servicio.from("PlanLimite").select("tipo,ventana,limiteVentana,limiteDia").eq("plan", yo.plan);
+    const ahora = /* @__PURE__ */ new Date();
+    const mes = `M:${ahora.toISOString().slice(0, 7)}`;
+    const dia = `D:${ahora.toISOString().slice(0, 10)}`;
+    const { data: usos } = await servicio.from("UsoCuota").select("tipo,clave,usado").eq("userId", uid).in("clave", ["T", mes, dia]);
+    const detalle = {};
+    for (const l of limites ?? []) {
+      const claveVentana = l.ventana === "TOTAL" ? "T" : mes;
+      const usadoVentana = (usos ?? []).find((u) => u.tipo === l.tipo && u.clave === claveVentana)?.usado ?? 0;
+      const usadoDia = (usos ?? []).find((u) => u.tipo === l.tipo && u.clave === dia)?.usado ?? 0;
+      detalle[l.tipo] = { ventana: l.ventana, limiteVentana: l.limiteVentana, usadoVentana, limiteDia: l.limiteDia, usadoDia, restanteVentana: Math.max(0, l.limiteVentana - usadoVentana), restanteDia: Math.max(0, l.limiteDia - usadoDia) };
+    }
+    return responder({ ok: true, plan: yo.plan, ilimitado: sinLimite, limites: detalle, capacidad: await capacidadDe(yo.plan, sinLimite) });
+  }
+  if (accion === "elegir_plan") {
+    if (String(cuerpo?.plan ?? "") !== "TRIAL") return responder({ ok: false, codigo: "plan_no_disponible", error: "Ese plan se contrata en Retador y se aplica aquí al vincular tu cuenta. Elige el plan Gratis para entrar ahora." });
+    await servicio.from("User").update({ planElegidoEn: (/* @__PURE__ */ new Date()).toISOString() }).eq("id", uid).is("planElegidoEn", null);
+    return responder({ ok: true, plan: yo.plan });
+  }
+  if (accion === "buscar_proveedor") {
+    const proveedor = String(cuerpo?.proveedor ?? "");
+    if (!FUNCION_DE_PROVEEDOR[proveedor]) return responder({ ok: false, codigo: "datos_invalidos", error: "Elige CJ o AliExpress" });
+    const palabra = String(cuerpo?.palabra ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
+    if (palabra.length < 2) return responder({ ok: false, codigo: "datos_invalidos", error: "Escribe al menos 2 letras para buscar" });
+    const paginasMax = (await capacidadDe(yo.plan, sinLimite)).paginasPorBusqueda;
+    const pagina = Math.max(1, Math.floor(Number(cuerpo?.pagina ?? 1)) || 1);
+    if (pagina > paginasMax) return responder({ ok: false, codigo: "cuota", error: `Tu plan muestra hasta ${paginasMax} páginas por búsqueda. Prueba con otras palabras o sube de plan para ver más resultados.` });
+    const orden = ["ventas", "precio_mayor", "precio_menor"].includes(String(cuerpo?.orden)) ? String(cuerpo.orden) : "relevancia";
+    const clave = `${normalizarBusqueda(palabra)}|${pagina}${orden === "relevancia" ? "" : `|${orden}`}`;
+    const marcar = async (r) => {
+      const lista = Array.isArray(r?.resultados) ? r.resultados : [];
+      const ids = lista.map((x) => String(x.externalId)).filter(Boolean);
+      const { data: ya } = ids.length ? await servicio.from("CatalogItem").select("id,externalId").eq("provider", proveedor).in("externalId", ids) : { data: [] };
+      const mapa = new Map((ya ?? []).map((x) => [String(x.externalId), String(x.id)]));
+      return lista.map((x) => ({ ...x, itemId: mapa.get(String(x.externalId)) ?? null }));
+    };
+    const hayMasDe = (r) => {
+      const n = Array.isArray(r?.resultados) ? r.resultados.length : 0;
+      const total = Number(r?.total);
+      if (pagina >= paginasMax) return false;
+      return Boolean(r?.hayMas) || n > 0 && Number.isFinite(total) && total > pagina * n;
+    };
+    const publica = async (r, extra) => responder({ ok: true, proveedor, buscado: r?.buscado ?? palabra, pagina, orden, ordenAplicado: r?.ordenAplicado !== false, total: r?.total ?? null, hayMas: hayMasDe(r), resultados: await marcar(r), ...extra });
+    const { data: guardada } = await servicio.from("BusquedaProveedor").select("respuesta,creadoEn").eq("proveedor", proveedor).eq("clave", clave).maybeSingle();
+    if (guardada && Date.now() - Date.parse(String(guardada.creadoEn)) < CACHE_BUSQUEDA_MS) return await publica(guardada.respuesta, { gastado: 0, desdeCache: true });
+    const turno2 = await servicio.rpc("tomar_turno_proveedor", { p_proveedor: proveedor, p_segundos: 60 });
+    if (turno2.error || turno2.data !== true) return responder({ ok: false, codigo: "ocupado", error: "Hay otra consulta a ese proveedor en curso. Espera unos segundos y vuelve a intentarlo (no se ha gastado nada de tu cupo)." });
+    let gastado = false;
+    try {
+      if (!sinLimite && pagina === 1) {
+        const c = await servicio.rpc("consumir_cuota", { p_user: uid, p_tipo: "BUSQUEDA", p_cantidad: 1 });
+        if (c.error) return responder({ ok: false, codigo: "cuota", error: "No se pudo comprobar tu límite. Inténtalo de nuevo en un momento." });
+        if (!c.data?.permitido) return responder({ ok: false, codigo: "cuota", error: mensajeDeCuota("BUSQUEDA", c.data), cuota: c.data });
+        gastado = true;
+      }
+      const r = await llamarProveedor(proveedor, { accion: "buscar", palabra, pagina, tamano: 24, orden });
+      const llamadasReales = Number(r?.llamadasACj ?? r?.llamadasAAliExpress ?? 0);
+      if (llamadasReales > 0) await servicio.rpc("sumar_llamadas_proveedor", { p_proveedor: proveedor, p_llamadas: llamadasReales, p_rechazos: r?.ok ? 0 : 1 });
+      if (!r?.ok) {
+        if (gastado) await servicio.rpc("devolver_cuota", { p_user: uid, p_tipo: "BUSQUEDA", p_cantidad: 1 });
+        gastado = false;
+        return responder({ ...respuestaPublica(r, esAdmin), ok: false, codigo: "proveedor", devuelto: true, ...esAdmin && r?.forma ? { forma: r.forma } : {} });
+      }
+      const fueraDeContrato = problemasBusqueda(r);
+      if (fueraDeContrato.length) console.warn(`contrato_conector ${proveedor} buscar: ${fueraDeContrato.length} problemas`, fueraDeContrato.slice(0, 5));
+      const guardar = { buscado: r.buscado ?? palabra, total: r.total ?? null, hayMas: Boolean(r.hayMas), ordenAplicado: orden === "relevancia" || r.ordenAplicado !== false, resultados: Array.isArray(r.resultados) ? r.resultados : [] };
+      await servicio.from("BusquedaProveedor").upsert({ proveedor, clave, respuesta: guardar, creadoEn: (/* @__PURE__ */ new Date()).toISOString() }, { onConflict: "proveedor,clave" });
+      await servicio.from("BusquedaProveedor").delete().lt("creadoEn", new Date(Date.now() - 2 * 864e5).toISOString());
+      return await publica(guardar, { gastado: gastado ? 1 : 0, desdeCache: false, ...esAdmin && !guardar.resultados.length && r?.forma ? { forma: r.forma } : {} });
+    } catch (e) {
+      if (gastado) await servicio.rpc("devolver_cuota", { p_user: uid, p_tipo: "BUSQUEDA", p_cantidad: 1 });
+      console.error("acciones-usuario", accion, e?.message);
+      return responder({ ok: false, codigo: "error_interno", error: "El proveedor no respondió a tiempo. No se ha gastado nada de tu cupo; inténtalo de nuevo más tarde." });
+    } finally {
+      await servicio.rpc("soltar_turno_proveedor", { p_proveedor: proveedor });
+    }
+  }
+  if (accion !== "completar_ficha" && accion !== "cotizar_envio") return responder({ ok: false, codigo: "accion_desconocida", error: `Acción desconocida: ${accion}` });
+  const itemId = String(cuerpo?.itemId ?? "");
+  if (!itemId) return responder({ ok: false, codigo: "datos_invalidos", error: "Indica el producto" });
+  const { data: item } = await servicio.from("CatalogItem").select("id,provider").eq("id", itemId).maybeSingle();
+  if (!item) return responder({ ok: false, codigo: "producto_no_encontrado", error: "Ese producto ya no está en el catálogo" });
+  const { data: detalleFicha } = await servicio.from("CatalogItemDetail").select("ficha,fetchedAt").eq("itemId", itemId).maybeSingle();
+  const tipo = accion === "completar_ficha" ? "FICHA" : "COTIZACION_ENVIO";
+  let paisesPendientes = [];
+  let cantidad = 1;
+  if (accion === "completar_ficha") {
+    const fresca = detalleFicha?.fetchedAt && Date.now() - Date.parse(String(detalleFicha.fetchedAt)) < FICHA_VIGENTE_MS && Array.isArray(detalleFicha?.ficha?.variantes) && detalleFicha.ficha.variantes.length > 0;
+    if (fresca) return responder({ ok: true, yaAlDia: true, gastado: 0, mensaje: "La ficha ya estaba completa y al día. No se ha gastado nada de tu cupo" });
+  } else {
+    if (!detalleFicha || !Array.isArray(detalleFicha.ficha?.variantes) || !detalleFicha.ficha.variantes.length) {
+      return responder({ ok: false, codigo: "ficha_incompleta", error: "Primero hay que completar la ficha de este producto." });
+    }
+    const pedidos = (Array.isArray(cuerpo?.paises) ? cuerpo.paises : []).map((p) => String(p).toUpperCase().slice(0, 2)).filter((p) => /^[A-Z]{2}$/.test(p));
+    const unicos = [...new Set(pedidos)];
+    if (!unicos.length) return responder({ ok: false, codigo: "datos_invalidos", error: "Indica al menos un país" });
+    if (unicos.length > MAX_PAISES) return responder({ ok: false, codigo: "datos_invalidos", error: `Como máximo ${MAX_PAISES} países cada vez` });
+    const hechos = paisesCotizadosVigentes(detalleFicha.ficha);
+    paisesPendientes = unicos.filter((p) => !hechos.has(p));
+    if (!paisesPendientes.length) return responder({ ok: true, yaAlDia: true, gastado: 0, mensaje: "Esos países ya estaban cotizados y al día. No se ha gastado nada de tu cupo" });
+    cantidad = paisesPendientes.length;
+  }
+  const turno = await servicio.rpc("tomar_turno_proveedor", { p_proveedor: item.provider, p_segundos: TURNO_SEGUNDOS });
+  if (turno.error || turno.data !== true) return responder({ ok: false, codigo: "ocupado", error: "Hay otra consulta al proveedor en curso. Espera unos segundos y vuelve a intentarlo (no se ha gastado nada de tu cupo)." });
+  let cupoGastado = false;
+  try {
+    if (!sinLimite) {
+      const c = await servicio.rpc("consumir_cuota", { p_user: uid, p_tipo: tipo, p_cantidad: cantidad });
+      if (c.error) return responder({ ok: false, codigo: "cuota", error: "No se pudo comprobar tu límite. Inténtalo de nuevo en un momento." });
+      if (!c.data?.permitido) return responder({ ok: false, codigo: "cuota", error: mensajeDeCuota(tipo, c.data), cuota: c.data });
+      cupoGastado = true;
+    }
+    const respuesta = accion === "completar_ficha" ? await llamarProveedor(item.provider, { accion: "detalle", ids: [itemId] }) : await llamarProveedor(item.provider, { accion: "envio", ids: [itemId], paises: paisesPendientes });
+    const llamadasReales = Number(respuesta?.llamadasACj ?? respuesta?.llamadasAAliExpress ?? 0);
+    if (llamadasReales > 0) await servicio.rpc("sumar_llamadas_proveedor", { p_proveedor: item.provider, p_llamadas: llamadasReales, p_rechazos: 0 });
+    const fallos = (Array.isArray(respuesta?.informe) ? respuesta.informe : []).filter((i) => i && i.ok === false);
+    const fallo = !respuesta?.ok || accion === "completar_ficha" && fallos.length > 0;
+    if (fallo && cupoGastado) {
+      await servicio.rpc("devolver_cuota", { p_user: uid, p_tipo: tipo, p_cantidad: cantidad });
+      cupoGastado = false;
+      respuesta.devuelto = true;
+    }
+    if (!fallo && cupoGastado && accion === "cotizar_envio") {
+      const sinHacer = new Set(Object.values(respuesta?.resumen ?? {}).flatMap((r) => Array.isArray(r?.pendientes) ? r.pendientes : []).map((c) => String(c).toUpperCase().slice(0, 2))).size;
+      if (sinHacer > 0) {
+        const devolver = Math.min(sinHacer, cantidad);
+        await servicio.rpc("devolver_cuota", { p_user: uid, p_tipo: tipo, p_cantidad: devolver });
+        return responder({ ...respuestaPublica(respuesta, esAdmin), gastado: cantidad - devolver, devuelto: true });
+      }
+    }
+    return responder({ ...respuestaPublica(respuesta, esAdmin), gastado: cupoGastado ? cantidad : 0 });
+  } catch (e) {
+    if (cupoGastado) await servicio.rpc("devolver_cuota", { p_user: uid, p_tipo: tipo, p_cantidad: cantidad });
+    console.error("acciones-usuario", accion, e?.message);
+    return responder({ ok: false, codigo: "error_interno", error: "El proveedor no respondió a tiempo. No se ha gastado nada de tu cupo; inténtalo de nuevo más tarde." });
+  } finally {
+    await servicio.rpc("soltar_turno_proveedor", { p_proveedor: item.provider });
+  }
+});
