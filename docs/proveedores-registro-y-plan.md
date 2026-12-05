@@ -79,6 +79,19 @@ con lo que ya existe en Retador.
 - Redesplegar `retador-tienda` (v19, ya escrita) y adaptar la sugerencia de categoría a las 263 subcategorías nuevas de Retador.
 - Medir los límites reales de llamadas de CJ y AliExpress con el contador que ya existe.
 
+*Estado a 05/12/2026 (v90):*
+- HECHO: `retador-tienda` v19 desplegada (entidades HTML traducidas en el servidor y aviso de existencias propio de
+  AliExpress); arranca (sin sesión → 401) y respondió 200 a dos «preparar» reales por el asistente.
+- HECHO: sugerencia de categoría con las subcategorías nuevas de Retador (regla propia de Teléfonos y Altavoces, exclusiones
+  por título, reglas y afinados para audio, higiene bucal, mascotas, Halloween, Navidad, medición, escritorio…). Probada con
+  163 productos reales del catálogo: los que caían en «Otros» bajan de 22 a 2. Prueba `tests/retador/categorias-retador-real.test.ts`
+  con la lista real de Retador. En el asistente (`mcp` v6): un altavoz real sale «Electrónica › Altavoces».
+- MEDIDO (sin forzar a los proveedores, como manda la regla): del 03/11 al 05/12 CJ llevó 1665 llamadas (máximo 294 en un
+  día, media 56) y AliExpress 851 (máximo 65, media 26), con UN solo rechazo cada uno (CJ el 03/12 con 294; AliExpress el
+  01/12 con 65). Conclusión honesta: nunca nos hemos acercado al tope real, así que el tope real NO se conoce todavía; con
+  este uso no hay riesgo. Sigue el freno provisional nuestro (3000 CJ, 6000 AliExpress). El contador seguirá midiendo.
+- PENDIENTE (necesita a Daniel y un comprador de verdad): la primera venta real de punta a punta. Hoy hay 0 pedidos.
+
 **Fase B — El contrato común de conectores (sin coste)**
 - Documento `docs/contrato-conectores.md`: operaciones (buscar, ficha, envío, existencias, pedido, pago, seguimiento,
   cancelación), formato normalizado de producto, variante y SKU, errores y límites, idempotencia y auditoría.
