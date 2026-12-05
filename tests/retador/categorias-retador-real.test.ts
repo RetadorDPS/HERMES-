@@ -43,6 +43,9 @@ const casos: Array<[titulo: string, categoriaProveedor: string | null, esperado:
   ['Women Watches Luxury Quartz Female Wrist Watches', 'Dress Watches', 'moda/Relojes'],
   ['Pure Color Thick Cotton Bath Towel Set Towel Set Increased Pure Cotton Beach Towel', 'Towels', 'hogar/Baño'],
   ['Spray Oral de Probióticos para un Aliento Fresco, Cuidado Bucal', null, 'belleza/Higiene bucal'],
+  ['KP-845 Portable Outdoor Bluetooth Speaker Wireless Handheld Card-Compatible FM Radio RGB Lights Subwoofer In Stock', 'Speakers', 'electronica/Altavoces'],
+  ['Amplificador de Bajos Douk Audio de 100W, Transductor Táctil, Mini Amplificador de Subwoofer', 'Equipos de audio y vídeo domésticos', 'electronica/Audio y vídeo para casa'],
+  ['QCY HT05 ANC Auricular inalámbrico 40dB Cancelación de ruido Bluetooth 5.2', 'Audio portátil y vídeo', 'electronica/Audífonos'],
   ['Yoga Mat Non-slip Thick Exercise Mat', null, 'salud/Yoga y pilates'],
 ];
 

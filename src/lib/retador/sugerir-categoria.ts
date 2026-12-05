@@ -29,6 +29,7 @@ const REGLAS: Array<{ palabras: string[]; cat: string; subcat: string; excluir?:
   { palabras: ['blackhead', 'espinilla', 'puntos negros', 'pore cleaner', 'limpiador de poros', 'facial cleansing brush', 'cepillo limpiador facial', 'face massager', 'masajeador facial', 'microcurrent', 'ipl', 'led mask', 'mascara led'], cat: 'belleza', subcat: 'Aparatos de belleza' },
   { palabras: ['multimeter', 'multimetro', 'tape measure', 'cinta metrica', 'caliper', 'calibre digital', 'laser level', 'nivel laser', 'distance meter', 'medidor laser'], cat: 'herramientas', subcat: 'Medición' },
   { palabras: ['desk organizer', 'desk organiser', 'organizador de escritorio', 'organizador para escritorio', 'pen holder', 'portalapices'], cat: 'educacion', subcat: 'Organización de escritorio' },
+  { palabras: ['speaker', 'altavoz', 'altavoces', 'parlante', 'bocina'], cat: 'electronica', subcat: 'Altavoces', excluir: ['earphone', 'earbud', 'headphone', 'auricular', 'audifono', 'phone case', 'funda'] },
   { palabras: ['mp3 player', 'reproductor mp3', 'reproductor de musica', 'amplifier', 'amplificador', 'subwoofer', 'dac', 'equipos de audio y video domesticos', 'home audio'], cat: 'electronica', subcat: 'Audio y vídeo para casa' },
   { palabras: ['bath towel', 'toalla de bano', 'towels', 'toallas', 'shower curtain', 'cortina de ducha', 'bath mat', 'alfombrilla de bano'], cat: 'hogar', subcat: 'Baño' },
   { palabras: ['projector screen', 'pantalla de proyeccion'], cat: 'electronica', subcat: 'Proyectores' },
