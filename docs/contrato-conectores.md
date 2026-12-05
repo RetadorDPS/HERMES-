@@ -29,6 +29,7 @@ aceptan por la **vía interna** (clave de servicio), desde la puerta central, `i
 | Operación | `accion` | Devuelve | Quién la pide | CJ | AliExpress |
 |---|---|---|---|---|---|
 | Buscar | `buscar` | `RespuestaBusqueda` (no guarda nada) | `acciones-usuario` (`buscar_proveedor`) | verificada | verificada |
+| Buscar por foto | `buscar_foto` | `RespuestaBusqueda` SIN precio (el de la foto es de oferta) | `acciones-usuario` (`buscar_proveedor_foto`) | no la ofrece (ver nota) | verificada |
 | Importar por enlace | `importar` | ficha guardada en el catálogo común | `importar-enlace` | verificada | verificada |
 | Ficha completa | `detalle` | `FichaNormalizada` guardada | `acciones-usuario` (`completar_ficha`) | verificada | verificada |
 | Envío por país | `envio` | `FichaNormalizada.envio` | `acciones-usuario` (`cotizar_envio`) | verificada | verificada |
@@ -153,3 +154,19 @@ que el vendedor activó, con sus frenos.
   La misma búsqueda en CJ falló primero porque CJ había desactivado el acceso a su API; Daniel lo reactivó el mismo día
   y la búsqueda real en CJ («lamp escritorio led»: 676 resultados, 24 recibidos, uno ya en el catálogo) pasó también sin
   ningún aviso `contrato_conector`. Los dos proveedores quedan comprobados con el contrato en vivo.
+
+## 10. Buscar por foto (05/12/2026, v92)
+
+- AliExpress: `aliexpress.ds.image.search` con la cuenta autorizada. La foto va como archivo (`image_file_bytes`, formulario
+  multipart, fuera de la firma) y pide `shpt_to` (país, se usa EE. UU.). Probado de verdad con una función de sonda temporal
+  (ya desactivada): sin foto → «falta `shpt_to`»; con la foto de un producto de AliExpress → 10 resultados del mismo tipo y el
+  primero era ESE producto (misma foto, título y coste real 3,79 USD) pero con otro número (3256808720520789 en vez de
+  1005008906835541); `ds.product.get` acepta ese número igual. Con la foto de un producto de CJ (67 KB) → 10 enfriadores de aire
+  parecidos. Devuelve 10 resultados aunque se pidan 20 y no tiene páginas.
+- El precio que da es de OFERTA (1,09 USD con un coste real de 3,79): por eso `buscar_foto` devuelve `precioUsd: null` y el coste
+  real sale de la ficha al añadir. «Ya en el catálogo» se detecta por el número o por la foto principal (mismo archivo `/kf/…`).
+- La documentación oficial no se pudo abrir desde el entorno de trabajo (red cerrada a esas páginas); lo de arriba es lo que
+  respondió la API de verdad. El límite de 100 KB de la foto viene de un resumen de la documentación, no se ha probado más
+  grande: el navegador reduce la foto por debajo de 95 KB.
+- CJ: en su web y su aplicación se busca por foto, pero en lo que se pudo ver de su API solo se busca por palabra. No se
+  probó a ciegas contra CJ (ya congeló el acceso dos veces). Mientras CJ no la ofrezca, la búsqueda por foto es solo de AliExpress.

@@ -200,6 +200,64 @@ Deno.serve(async (req) => {
       await servicio.rpc("soltar_turno_proveedor", { p_proveedor: proveedor });
     }
   }
+  if (accion === "buscar_proveedor_foto") {
+    const proveedor = "ALIEXPRESS";
+    const imagen = String(cuerpo?.imagen ?? "").replace(/^data:image\/[a-z+]+;base64,/i, "");
+    if (imagen.length < 1e3 || imagen.length > 14e4 || !/^[A-Za-z0-9+/=]+$/.test(imagen)) {
+      return responder({ ok: false, codigo: "datos_invalidos", error: "La foto no se pudo leer o es demasiado grande. Prueba con otra." });
+    }
+    const huella = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(imagen)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    const clave = `foto:${huella}`;
+    const claveFoto = (url) => String(url ?? "").match(/\/kf\/([A-Za-z0-9_-]{10,})\./)?.[1] ?? null;
+    const marcar = async (r) => {
+      const lista = Array.isArray(r?.resultados) ? r.resultados : [];
+      const ids = lista.map((x) => String(x.externalId)).filter(Boolean);
+      const { data: porId } = ids.length ? await servicio.from("CatalogItem").select("id,externalId").eq("provider", proveedor).in("externalId", ids) : { data: [] };
+      const mapaId = new Map((porId ?? []).map((x) => [String(x.externalId), String(x.id)]));
+      const claves = [...new Set(lista.map((x) => claveFoto(x.imagen)).filter(Boolean))];
+      const candidatas = claves.flatMap((k) => ["jpg", "png", "webp", "jpeg"].map((ext) => `https://ae01.alicdn.com/kf/${k}.${ext}`));
+      const { data: porFoto } = candidatas.length ? await servicio.from("CatalogItem").select("id,images").eq("provider", proveedor).overlaps("images", candidatas) : { data: [] };
+      const mapaFoto = /* @__PURE__ */ new Map();
+      for (const it of porFoto ?? []) {
+        const k = claveFoto(it.images?.[0]);
+        if (k && !mapaFoto.has(k)) mapaFoto.set(k, String(it.id));
+      }
+      return lista.map((x) => ({ ...x, itemId: mapaId.get(String(x.externalId)) ?? mapaFoto.get(claveFoto(x.imagen) ?? "") ?? null }));
+    };
+    const publica = async (r, extra) => responder({ ok: true, proveedor, buscado: "foto", pagina: 1, orden: "relevancia", ordenAplicado: true, total: r?.total ?? null, hayMas: false, resultados: await marcar(r), ...extra });
+    const { data: guardada } = await servicio.from("BusquedaProveedor").select("respuesta,creadoEn").eq("proveedor", proveedor).eq("clave", clave).maybeSingle();
+    if (guardada && Date.now() - Date.parse(String(guardada.creadoEn)) < CACHE_BUSQUEDA_MS) return await publica(guardada.respuesta, { gastado: 0, desdeCache: true });
+    const turno2 = await servicio.rpc("tomar_turno_proveedor", { p_proveedor: proveedor, p_segundos: 60 });
+    if (turno2.error || turno2.data !== true) return responder({ ok: false, codigo: "ocupado", error: "Hay otra consulta a AliExpress en curso. Espera unos segundos y vuelve a intentarlo (no se ha gastado nada de tu cupo)." });
+    let gastado = false;
+    try {
+      if (!sinLimite) {
+        const c = await servicio.rpc("consumir_cuota", { p_user: uid, p_tipo: "BUSQUEDA", p_cantidad: 1 });
+        if (c.error) return responder({ ok: false, codigo: "cuota", error: "No se pudo comprobar tu límite. Inténtalo de nuevo en un momento." });
+        if (!c.data?.permitido) return responder({ ok: false, codigo: "cuota", error: mensajeDeCuota("BUSQUEDA", c.data), cuota: c.data });
+        gastado = true;
+      }
+      const r = await llamarProveedor(proveedor, { accion: "buscar_foto", imagen });
+      const llamadasReales = Number(r?.llamadasAAliExpress ?? 0);
+      if (llamadasReales > 0) await servicio.rpc("sumar_llamadas_proveedor", { p_proveedor: proveedor, p_llamadas: llamadasReales, p_rechazos: r?.ok ? 0 : 1 });
+      if (!r?.ok) {
+        if (gastado) await servicio.rpc("devolver_cuota", { p_user: uid, p_tipo: "BUSQUEDA", p_cantidad: 1 });
+        gastado = false;
+        return responder({ ...respuestaPublica(r, esAdmin), ok: false, codigo: "proveedor", devuelto: true });
+      }
+      const fueraDeContrato = problemasBusqueda(r);
+      if (fueraDeContrato.length) console.warn(`contrato_conector ${proveedor} buscar_foto: ${fueraDeContrato.length} problemas`, fueraDeContrato.slice(0, 5));
+      const guardar = { buscado: "foto", total: r.total ?? null, hayMas: false, ordenAplicado: true, resultados: Array.isArray(r.resultados) ? r.resultados : [] };
+      await servicio.from("BusquedaProveedor").upsert({ proveedor, clave, respuesta: guardar, creadoEn: (/* @__PURE__ */ new Date()).toISOString() }, { onConflict: "proveedor,clave" });
+      return await publica(guardar, { gastado: gastado ? 1 : 0, desdeCache: false });
+    } catch (e) {
+      if (gastado) await servicio.rpc("devolver_cuota", { p_user: uid, p_tipo: "BUSQUEDA", p_cantidad: 1 });
+      console.error("acciones-usuario", accion, e?.message);
+      return responder({ ok: false, codigo: "error_interno", error: "AliExpress no respondió a tiempo. No se ha gastado nada de tu cupo; inténtalo de nuevo más tarde." });
+    } finally {
+      await servicio.rpc("soltar_turno_proveedor", { p_proveedor: proveedor });
+    }
+  }
   if (accion !== "completar_ficha" && accion !== "cotizar_envio") return responder({ ok: false, codigo: "accion_desconocida", error: `Acción desconocida: ${accion}` });
   const itemId = String(cuerpo?.itemId ?? "");
   if (!itemId) return responder({ ok: false, codigo: "datos_invalidos", error: "Indica el producto" });

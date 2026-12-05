@@ -8,14 +8,18 @@
  * producto añadido llega con su ficha completa por la misma vía de «Importar por enlace».
  * Control: cada búsqueda nueva gasta 1 del cupo del plan; repetir una búsqueda en 24 horas no gasta; «Ver más» es
  * una búsqueda más y se pide a mano (nunca se gastan búsquedas solas al desplazarse).
+ * Buscar por foto (botón de la cámara): la foto se reduce en el navegador y AliExpress devuelve productos parecidos (CJ no
+ * ofrece buscar por foto a las aplicaciones). Cuenta como una búsqueda; los resultados no traen precio porque el que da
+ * AliExpress con una foto es de oferta: el coste real sale de la ficha al añadirlo.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, CheckCircle2, Loader2, Plus, Search, Sparkles, Star, X } from 'lucide-react';
+import { Camera, Check, CheckCircle2, Loader2, Plus, Search, Sparkles, Star, X } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { cn, formatNumber } from '@/lib/utils';
-import { buscarEnSerie, claveResultado, cupoBusqueda, intercalar, PROVEEDORES_EN_SERIE, TANDA_POR_DEFECTO, type CupoBusqueda, type ProveedorBusqueda, type ResultadoBusqueda } from '@/lib/real/buscar';
+import { buscarEnSerie, buscarPorFoto, claveResultado, cupoBusqueda, intercalar, PROVEEDORES_EN_SERIE, TANDA_POR_DEFECTO, type CupoBusqueda, type ProveedorBusqueda, type ResultadoBusqueda } from '@/lib/real/buscar';
 import { importarPorEnlace } from '@/lib/real/importar';
+import { reducirFoto } from '@/lib/real/reducir-foto';
 import { esAccesorio, palabrasClave, tieneTodas } from '@/lib/real/filtro-busqueda';
 import { Foto } from './foto';
 import { FichaProveedor } from './ficha-proveedor';
@@ -67,7 +71,9 @@ export function BuscarProveedores({ alAnadir, alVerAnadidos }: { alAnadir?: (ite
   const [proveedor, setProveedor] = useState<Eleccion>('ALIEXPRESS');
   const [texto, setTexto] = useState('');
   // `enviado`: lo que de verdad se mandó a cada proveedor (CJ lo recibe traducido al inglés)
-  const [buscado, setBuscado] = useState<{ proveedor: Eleccion; palabra: string; enviado: PorProveedor<string> } | null>(null);
+  // `foto`: vista previa de la foto con la que se buscó (entonces no hay palabra)
+  // `desdeOtro`: se pulsó la cámara estando en CJ o en «Los dos» (se avisa de que la foto solo busca en AliExpress)
+  const [buscado, setBuscado] = useState<{ proveedor: Eleccion; palabra: string; enviado: PorProveedor<string>; foto?: string; desdeOtro?: boolean } | null>(null);
   // Resultados de cada proveedor por separado (en «Los dos» se intercalan al enseñarlos)
   const [porProveedor, setPorProveedor] = useState<PorProveedor<ResultadoBusqueda[]>>({});
   const [paginas, setPaginas] = useState<PorProveedor<number>>({});
@@ -87,6 +93,8 @@ export function BuscarProveedores({ alAnadir, alVerAnadidos }: { alAnadir?: (ite
   const [recientes, setRecientes] = useState<string[]>([]);
   const [contador, setContador] = useState<{ hecho: number; total: number } | null>(null);
   const centinela = useRef<HTMLDivElement | null>(null);
+  const entradaFoto = useRef<HTMLInputElement | null>(null);
+  const [preparandoFoto, setPreparandoFoto] = useState(false);
 
   useEffect(() => {
     cupoBusqueda().then(setCupo).catch(() => setCupo(null));
@@ -159,6 +167,35 @@ export function BuscarProveedores({ alAnadir, alVerAnadidos }: { alAnadir?: (ite
     }
   }
 
+  /** Buscar por foto: siempre en AliExpress (CJ no lo ofrece). La foto se reduce en el navegador antes de mandarla. */
+  async function buscarConFoto(archivo: File | undefined) {
+    if (!archivo || buscando) return;
+    setBuscando(true);
+    setPreparandoFoto(true);
+    setError(null);
+    try {
+      const foto = await reducirFoto(archivo);
+      setPreparandoFoto(false);
+      const r = await buscarPorFoto(foto.base64);
+      setPorProveedor({ ALIEXPRESS: r.resultados });
+      setPaginas({ ALIEXPRESS: 1 });
+      setHayMasDe({});
+      setTotales({ ALIEXPRESS: r.resultados.length });
+      setFallos({});
+      setElegidos(new Set());
+      setProgreso({});
+      setBuscado({ proveedor: 'ALIEXPRESS', palabra: '', enviado: {}, foto: foto.vistaPrevia, desdeOtro: proveedor !== 'ALIEXPRESS' });
+      setProveedor('ALIEXPRESS');
+      if (r.gastado > 0) cupoBusqueda().then(setCupo).catch(() => undefined);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setPreparandoFoto(false);
+      setBuscando(false);
+      if (entradaFoto.current) entradaFoto.current.value = '';
+    }
+  }
+
   // Lo que se enseña: un proveedor tal cual, o los dos intercalados (sin agrupar: no comparten un código común)
   const resultados = useMemo(() => intercalar(deEleccion(buscado?.proveedor ?? proveedor).map((p) => porProveedor[p] ?? [])), [porProveedor, buscado, proveedor]);
   const hayMas = deEleccion(buscado?.proveedor ?? proveedor).some((p) => hayMasDe[p]);
@@ -219,6 +256,7 @@ export function BuscarProveedores({ alAnadir, alVerAnadidos }: { alAnadir?: (ite
   }
 
   // Filtros sobre lo que devolvió el proveedor (no gastan búsquedas)
+  const porFoto = Boolean(buscado?.foto);
   const buscaAccesorio = buscado ? esAccesorio(buscado.palabra) : false;
   // Con las palabras que de verdad se mandaron a cada proveedor (CJ las recibe traducidas al inglés)
   const clavesDe = useMemo(() => {
@@ -233,10 +271,12 @@ export function BuscarProveedores({ alAnadir, alVerAnadidos }: { alAnadir?: (ite
   // Orden automático, sin ocultar nada: primero lo que tiene todas tus palabras y no es un accesorio (salvo que busques uno)
   const encaja = (r: ResultadoBusqueda) => tieneSusPalabras(r) && (buscaAccesorio || !esAccesorio(r.titulo));
   const visibles = useMemo(() => {
+    // Con una foto no hay palabras: se respeta el orden de AliExpress (el más parecido primero)
+    if (porFoto) return resultados;
     const puntos = (r: ResultadoBusqueda) => (tieneSusPalabras(r) ? 2 : 0) + (buscaAccesorio || !esAccesorio(r.titulo) ? 1 : 0);
     return resultados.map((r, i) => ({ r, i, p: puntos(r) })).sort((a, b) => b.p - a.p || a.i - b.i).map((x) => x.r);
-  }, [resultados, clavesDe, buscaAccesorio]); // eslint-disable-line react-hooks/exhaustive-deps
-  const ningunoEncaja = resultados.length > 0 && !resultados.some(encaja);
+  }, [resultados, clavesDe, buscaAccesorio, porFoto]); // eslint-disable-line react-hooks/exhaustive-deps
+  const ningunoEncaja = !porFoto && resultados.length > 0 && !resultados.some(encaja);
 
   // Al bajar se cargan más resultados solos (la página 2 en adelante no gasta cupo)
   useEffect(() => {
@@ -271,7 +311,8 @@ export function BuscarProveedores({ alAnadir, alVerAnadidos }: { alAnadir?: (ite
               aria-checked={proveedor === p.id}
               onClick={() => {
                 setProveedor(p.id);
-                if (buscado && buscado.proveedor !== p.id) void buscar(buscado.palabra, p.id);
+                // Una búsqueda por foto no se repite en otro proveedor (solo AliExpress busca por foto)
+                if (buscado && !buscado.foto && buscado.proveedor !== p.id) void buscar(buscado.palabra, p.id);
               }}
               className={cn('flex-1 whitespace-nowrap rounded-md px-2 py-1.5 text-[12px] font-medium transition', proveedor === p.id ? 'bg-indigo-500/80 text-white' : 'text-muted-foreground hover:text-foreground')}
             >
@@ -305,6 +346,27 @@ export function BuscarProveedores({ alAnadir, alVerAnadidos }: { alAnadir?: (ite
               </button>
             )}
           </div>
+          <input
+            ref={entradaFoto}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            aria-hidden="true"
+            tabIndex={-1}
+            onChange={(e) => void buscarConFoto(e.target.files?.[0])}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            disabled={buscando}
+            onClick={() => entradaFoto.current?.click()}
+            className="h-10 shrink-0 px-2.5"
+            aria-label="Buscar por foto"
+            title="Buscar por foto (en AliExpress)"
+          >
+            {preparandoFoto ? <Loader2 className="size-4 animate-spin" /> : <Camera className="size-4" />}
+            <span className="hidden sm:inline">Foto</span>
+          </Button>
           <Button type="submit" disabled={buscando || texto.trim().length < 2} className="h-10 shrink-0">
             {buscando ? <Loader2 className="size-4 animate-spin" /> : <Search className="size-4" />}
             Buscar
@@ -365,7 +427,24 @@ export function BuscarProveedores({ alAnadir, alVerAnadidos }: { alAnadir?: (ite
         </Alert>
       )}
 
-      {buscado && !buscando && (
+      {buscado?.foto && !buscando && (
+        <div className="flex items-start gap-2.5 text-[12px] text-muted-foreground">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={buscado.foto} alt="Tu foto" className="size-14 shrink-0 rounded-lg border border-white/10 object-cover" />
+          <p className="min-w-0">
+            {resultados.length ? (
+              <>
+                {resultados.length} {resultados.length === 1 ? 'producto parecido' : 'productos parecidos'} a tu foto en AliExpress, el más parecido primero.
+                {buscado.desdeOtro && ' La búsqueda por foto solo está en AliExpress: CJ no la ofrece.'} El coste real de cada uno se ve al añadirlo (el precio que enseña AliExpress con una foto es de oferta). Toca los que quieras (hasta {MAX_POR_TANDA}) y pulsa «Añadir al catálogo».
+              </>
+            ) : (
+              <>AliExpress no encontró productos parecidos a esa foto. Prueba con otra en la que el producto se vea entero, de frente y con buena luz.</>
+            )}
+          </p>
+        </div>
+      )}
+
+      {buscado && !buscado.foto && !buscando && (
         <p className="text-[12px] text-muted-foreground">
           {resultados.length ? (
             <>
@@ -431,7 +510,7 @@ export function BuscarProveedores({ alAnadir, alVerAnadidos }: { alAnadir?: (ite
                 </div>
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5 p-1.5">
                   <p className="line-clamp-2 text-[10.5px] leading-tight text-foreground/90">{r.titulo}</p>
-                  <p className="mt-auto text-[11.5px] font-semibold tabular-nums">{r.precioUsd !== null ? `${r.precioUsd.toFixed(2)} USD` : 'Precio en la ficha'}</p>
+                  <p className="mt-auto text-[11.5px] font-semibold tabular-nums">{r.precioUsd !== null ? `${r.precioUsd.toFixed(2)} USD` : porFoto ? 'Coste al añadirlo' : 'Precio en la ficha'}</p>
                   <p className="flex flex-wrap items-center gap-x-1 text-[9.5px] leading-tight text-muted-foreground">
                     {r.popularidad !== null && r.popularidad > 0 && <span>{etiquetaPopularidad(r.proveedor, r.popularidad)}</span>}
                     {r.valoracion ? (
@@ -503,7 +582,7 @@ export function BuscarProveedores({ alAnadir, alVerAnadidos }: { alAnadir?: (ite
         <div className="flex items-start gap-2 rounded-xl border border-dashed border-white/10 p-3 text-[12px] text-muted-foreground">
           <Sparkles className="mt-0.5 size-4 shrink-0 text-indigo-300" />
           <p>
-            Escribe lo que quieres vender o toca una búsqueda rápida. Verás los productos del proveedor al momento; los que añadas pasan a tu catálogo con su ficha completa (variantes, stock, peso y opiniones) y desde allí los publicas.
+            Escribe lo que quieres vender, toca una búsqueda rápida o pulsa la cámara para buscar con una foto (en AliExpress). Verás los productos del proveedor al momento; los que añadas pasan a tu catálogo con su ficha completa (variantes, stock, peso y opiniones) y desde allí los publicas.
           </p>
         </div>
       )}

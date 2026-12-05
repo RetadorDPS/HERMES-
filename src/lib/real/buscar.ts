@@ -95,6 +95,39 @@ export async function buscarEnProveedor(proveedor: ProveedorBusqueda, palabra: s
   };
 }
 
+/**
+ * Productos PARECIDOS a una foto. Solo AliExpress: CJ no ofrece a las aplicaciones buscar por foto. Cuenta como una búsqueda
+ * del plan; la misma foto en 24 horas no gasta. `base64` es la foto ya reducida (ver `reducir-foto.ts`). Los resultados
+ * llegan SIN precio: el que da AliExpress con una foto es de oferta, no el coste real (sale de la ficha al añadirlo).
+ */
+export async function buscarPorFoto(base64: string): Promise<PaginaBusqueda> {
+  const d = await invocar<any>({ accion: 'buscar_proveedor_foto', imagen: base64 });
+  const proveedor: ProveedorBusqueda = 'ALIEXPRESS';
+  return {
+    proveedor,
+    buscado: 'foto',
+    pagina: 1,
+    total: typeof d.total === 'number' ? d.total : null,
+    hayMas: false,
+    resultados: (Array.isArray(d.resultados) ? d.resultados : []).map((r: any) => ({
+      externalId: String(r.externalId),
+      titulo: String(r.titulo ?? ''),
+      imagen: r.imagen ?? null,
+      precioUsd: null,
+      popularidad: typeof r.popularidad === 'number' ? r.popularidad : null,
+      valoracion: typeof r.valoracion === 'number' ? r.valoracion : null,
+      categoria: r.categoria ?? null,
+      stock: null,
+      url: String(r.url ?? ''),
+      itemId: r.itemId ?? null,
+      proveedor,
+    })),
+    ordenAplicado: true,
+    gastado: Number(d.gastado ?? 0),
+    desdeCache: Boolean(d.desdeCache),
+  };
+}
+
 /** Lo que le queda al usuario de su cupo de búsquedas (lo cuenta el servidor). */
 export async function cupoBusqueda(): Promise<CupoBusqueda> {
   const d = await invocar<any>({ accion: 'uso' });

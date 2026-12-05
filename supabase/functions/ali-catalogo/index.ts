@@ -6,9 +6,15 @@
  * App Secret, feed curado `aliexpress.ds.recommend.feed.get`, detalle `aliexpress.ds.product.get` y envío
  * `aliexpress.ds.freight.query`.
  *
- * Acciones (solo administrador): probar · autorizar · feeds · sondear · descargar · detalle · envio
+ * Acciones (solo administrador): probar · autorizar · feeds · sondear · descargar · detalle · envio · buscar_foto
  * Acción `buscar` (también por la vía interna, la pide `acciones-usuario` con límite por plan): búsqueda en vivo por palabra con
  * `aliexpress.ds.text.search` (UNA llamada); NO guarda nada en el catálogo.
+ * Acción `buscar_foto` (igual, por la vía interna desde `acciones-usuario`): productos PARECIDOS a una foto con
+ * `aliexpress.ds.image.search` (UNA llamada; la foto va como archivo, JPEG de hasta 100 KB que reduce el navegador). Probado de
+ * verdad el 05/12/2026: con la foto de un producto de AliExpress el primero de los 10 resultados era ese mismo producto, y con
+ * la foto de un producto de CJ los 10 eran del mismo tipo. OJO: el precio que da esta búsqueda es de oferta (1,09 USD con un
+ * coste real de 3,79), así que NO se devuelve como coste; y el número de producto puede llegar en otro formato (3256…) que la
+ * ficha (`ds.product.get`) acepta igual.
  *
  * Autorización de la cuenta (OAuth): `ds.product.get` y `ds.freight.query` exigen un `access_token`. La acción `autorizar` da el enlace; el retorno llega a la página de Retador, que lo reparte a la función `ali-callback`, que guarda el token en la tabla privada PlatformCredential. Aquí se usa y se renueva solo.
  *
@@ -26,6 +32,8 @@ const PAUSA_MS = 1_500;
 const MONEDA = "USD"; // misma moneda que CJ, para poder comparar costes
 const DESTINOS_DEFECTO = ["ES", "US", "MX", "GB", "DE", "FR", "IT", "CA", "AU", "BR", "CO", "CL"];
 const MAX_COTIZACIONES = 12;
+/** Tamaño máximo de la foto para buscar por foto (la documentación de AliExpress habla de 100 KB; el navegador la reduce antes). */
+const MAX_FOTO_BYTES = 100 * 1024;
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -152,7 +160,7 @@ Deno.serve(async (req) => {
   const interna = jwt !== "" && jwt === Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   let uid = "";
   if (interna) {
-    if (accion !== "importar" && accion !== "envio" && accion !== "refrescar" && accion !== "detalle" && accion !== "buscar") return responder({ ok: false, error: "Esta acción no está permitida por la vía interna" }, 403);
+    if (accion !== "importar" && accion !== "envio" && accion !== "refrescar" && accion !== "detalle" && accion !== "buscar" && accion !== "buscar_foto") return responder({ ok: false, error: "Esta acción no está permitida por la vía interna" }, 403);
   } else {
     const { data: auth } = await servicio.auth.getUser(jwt);
     uid = auth?.user?.id ?? "";
@@ -203,11 +211,11 @@ Deno.serve(async (req) => {
   };
 
   /** ÚNICA puerta hacia AliExpress: una llamada cada vez, con pausa y reintento ante el límite. */
-  async function ali(metodo: string, negocio: Record<string, string | number | undefined> = {}, intento = 1): Promise<{ ok: boolean; datos: any; mensaje: string; codigo: string | null; crudo?: any }> {
+  async function ali(metodo: string, negocio: Record<string, string | number | undefined> = {}, intento = 1, archivo?: { campo: string; bytes: Uint8Array; tipo: string }): Promise<{ ok: boolean; datos: any; mensaje: string; codigo: string | null; crudo?: any }> {
     const espera = ultimaLlamada + PAUSA_MS - Date.now();
     if (espera > 0) await pausa(espera);
     // El detalle y el envío exigen el access_token de la cuenta autorizada (el feed funciona solo con las claves)
-    if (/^aliexpress\.ds\.(product|freight|text|category)/.test(metodo) && !negocio.access_token) {
+    if (/^aliexpress\.ds\.(product|freight|text|category|image)/.test(metodo) && !negocio.access_token) {
       const tk = await tokenVigente();
       if (tk) negocio = { ...negocio, access_token: tk };
     }
@@ -230,7 +238,16 @@ Deno.serve(async (req) => {
       let json: any = {};
       let estado = 0;
       try {
-        const res = await fetch(GATEWAY, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded;charset=utf-8" }, body: new URLSearchParams(params).toString(), signal: control.signal });
+        let res: Response;
+        if (archivo) {
+          // Un archivo (la foto) va en un formulario multipart y NO entra en la firma (así lo acepta AliExpress, probado)
+          const fd = new FormData();
+          for (const [k, v] of Object.entries(params)) fd.append(k, v);
+          fd.append(archivo.campo, new Blob([archivo.bytes], { type: archivo.tipo }), "foto.jpg");
+          res = await fetch(GATEWAY, { method: "POST", body: fd, signal: control.signal });
+        } else {
+          res = await fetch(GATEWAY, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded;charset=utf-8" }, body: new URLSearchParams(params).toString(), signal: control.signal });
+        }
         estado = res.status;
         const texto = await res.text();
         try { json = JSON.parse(texto); } catch { json = { texto_no_json: texto.slice(0, 300) }; }
@@ -252,7 +269,7 @@ Deno.serve(async (req) => {
       // Ante el límite de llamadas se espera de verdad y se reintenta (máximo 2 veces)
       if (/call.?limit|frequency|too many/i.test(`${codigo} ${mensaje}`) && intento < 3) {
         await pausa(3_000 * intento);
-        return await ali(metodo, negocio, intento + 1);
+        return await ali(metodo, negocio, intento + 1, archivo);
       }
       // Solo se prueba el otro formato de hora si el error apunta a la hora o a la firma
       if (!/timestamp|expire|time|sign|17|16/i.test(`${codigo} ${mensaje}`)) break;
@@ -620,6 +637,51 @@ Deno.serve(async (req) => {
       categoria: categoriaAplicada ? "moviles" : null,
       forma: resultados.length ? undefined : { raiz: Object.keys(raiz ?? {}), datos: Object.keys(datos ?? {}) },
     });
+  }
+
+  /* ───────────────────────── buscar_foto (productos parecidos a una foto; no guarda nada) ───────────────────────── */
+  if (accion === "buscar_foto") {
+    let bytes: Uint8Array;
+    try {
+      const b64 = String(cuerpo?.imagen ?? "").replace(/^data:image\/[a-z+]+;base64,/i, "");
+      bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    } catch {
+      return responder({ ok: false, error: "La foto no se pudo leer. Prueba con otra.", ...diagnostico });
+    }
+    if (bytes.length < 1_000) return responder({ ok: false, error: "La foto no se pudo leer. Prueba con otra.", ...diagnostico });
+    if (bytes.length > MAX_FOTO_BYTES) return responder({ ok: false, error: "La foto es demasiado grande. Prueba con otra o recórtala.", ...diagnostico });
+    const esJpeg = bytes[0] === 0xff && bytes[1] === 0xd8;
+    const esPng = bytes[0] === 0x89 && bytes[1] === 0x50;
+    if (!esJpeg && !esPng) return responder({ ok: false, error: "La foto tiene que ser JPG o PNG.", ...diagnostico });
+    // Precio y disponibilidad para EE. UU., como la búsqueda por palabra
+    const r = await ali("aliexpress.ds.image.search", { shpt_to: "US", target_currency: MONEDA, target_language: "ES", product_cnt: 20 }, 1, { campo: "image_file_bytes", bytes, tipo: esJpeg ? "image/jpeg" : "image/png" });
+    if (!r.ok) {
+      await marcarError(`AliExpress respondió con error al buscar por foto: ${r.mensaje}`);
+      return responder({ ok: false, error: `AliExpress no pudo buscar con esa foto: ${r.mensaje}`, codigoAli: r.codigo, llamadasAAliExpress: llamadas, ...diagnostico });
+    }
+    const datos = r.datos?.aliexpress_ds_image_search_response?.data ?? {};
+    const items: any[] = primerArray(datos?.products) ?? [];
+    const vistos = new Set<string>();
+    const resultados = items
+      .map((i: any) => {
+        const id = String(i.product_id ?? "");
+        const imagen = String(i.product_main_image_url ?? "");
+        const valoracion = numeroONulo(i.evaluate_rate);
+        return {
+          externalId: id,
+          titulo: String(i.product_title ?? "Producto AliExpress").slice(0, 250),
+          imagen: imagen ? (imagen.startsWith("//") ? `https:${imagen}` : imagen) : null,
+          // El precio de esta búsqueda es de oferta, no el coste real: el coste sale de la ficha al añadirlo
+          precioUsd: null,
+          popularidad: numeroONulo(i.lastest_volume),
+          valoracion: valoracion !== null ? Math.round((valoracion / 20) * 10) / 10 : null,
+          categoria: i.second_level_category_name ? String(i.second_level_category_name) : null,
+          stock: null,
+          url: `https://www.aliexpress.com/item/${id}.html`,
+        };
+      })
+      .filter((x: any) => x.externalId && !vistos.has(x.externalId) && vistos.add(x.externalId));
+    return await cerrarOk({ mensaje: `${resultados.length} resultados`, buscado: "foto", pagina: 1, total: numeroONulo(datos?.total_record_count), hayMas: false, resultados, forma: resultados.length ? undefined : { datos: Object.keys(datos ?? {}) } });
   }
 
   /* ───────────────────────── sondear (diagnóstico del feed: pocas llamadas, en serie) ───────────────────────── */
