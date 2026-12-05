@@ -150,5 +150,6 @@ que el vendedor activó, con sus frenos.
 - Pruebas automáticas: `tests/conectores/contrato.test.ts` con 4 fichas y 2 resultados reales.
 - Después de desplegar `acciones-usuario` v13, una búsqueda real nueva en AliExpress por el asistente de Retador
   («lámpara de escritorio led»: 29 920 resultados, 20 recibidos) pasó sin ningún aviso `contrato_conector` en el registro.
-  La misma búsqueda en CJ no se pudo hacer: CJ respondió que el acceso a su API está desactivado (hay que reactivarlo en
-  la cuenta de CJ). Por eso la búsqueda de CJ todavía no se ha comprobado con el contrato en vivo.
+  La misma búsqueda en CJ falló primero porque CJ había desactivado el acceso a su API; Daniel lo reactivó el mismo día
+  y la búsqueda real en CJ («lamp escritorio led»: 676 resultados, 24 recibidos, uno ya en el catálogo) pasó también sin
+  ningún aviso `contrato_conector`. Los dos proveedores quedan comprobados con el contrato en vivo.

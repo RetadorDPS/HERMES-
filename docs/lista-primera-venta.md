@@ -8,21 +8,19 @@ Quién hace qué: **Retador** cobra al comprador, guarda el dinero, compra al pr
 informa del envío y paga al vendedor en su Billetera (contratos 1.7 y 1.8). **DropshipPilot** trae el producto, lo publica,
 vigila precio y existencias, recibe el aviso del pedido y enseña al vendedor cuánto gana.
 
-## AVISO: CJ desactivó el acceso a su API (05/12/2026, 17:52 UTC)
+## CJ: acceso a su API desactivado y reactivado el mismo día (05/12/2026)
 
-Al probar hoy una búsqueda en CJ, CJ respondió «Your API access has been disabled» (acceso desactivado por CJ). No lo
-provocó la prueba: fue una sola llamada y era la única rechazada del día (las otras 216 de hoy habían salido bien). No se
-sabe la hora exacta en que CJ lo desactivó. Mientras siga así, en DropshipPilot no se puede buscar, añadir, completar fichas
-ni vigilar precio y existencias de productos de CJ (los de AliExpress funcionan con normalidad). **Lo tiene que reactivar
-Daniel en su cuenta de CJ**: Mi cuenta → Autorización → API Stores (`cjdropshipping.com/my.html#/authorize/APIStores`).
-La compra de un pedido la hace Retador con su propia conexión con CJ, que es aparte y no se ha comprobado aquí.
+A las 17:52 UTC CJ respondió «Your API access has been disabled» a una búsqueda (era la única llamada rechazada del día).
+Daniel lo reactivó en su cuenta de CJ (Mi cuenta → Autorización → API Stores) y una búsqueda real posterior funcionó (676
+resultados, 24 recibidos). Si vuelve a pasar, se reactiva en el mismo sitio. La compra de un pedido la hace Retador con
+su propia conexión con CJ, que es aparte y no se ha comprobado aquí.
 
 ## El camino de una venta
 
 | # | Paso | Quién | Estado a 05/12/2026 |
 |---|---|---|---|
 | 1 | El producto está publicado en Retador con precio que no pierde dinero | DropshipPilot | **Comprobado en la app real**: 28 productos publicados en 3 tiendas vinculadas; el servidor niega precios bajo el mínimo |
-| 2 | Existencias, envío y precio al día | DropshipPilot (`monitor-proveedor`, cada 10 min) | **Comprobado en datos**: 144 vueltas en 24 h sin fallos y 43 anotaciones en `SyncLog`; si el coste sube y el precio ya no vale, el producto se pausa. **CJ parado hasta que se reactive su API** (ver aviso) |
+| 2 | Existencias, envío y precio al día | DropshipPilot (`monitor-proveedor`, cada 10 min) | **Comprobado en datos**: 144 vueltas en 24 h sin fallos y 43 anotaciones en `SyncLog`; si el coste sube y el precio ya no vale, el producto se pausa. CJ estuvo parado unas horas el 05/12 y ya funciona (ver arriba) |
 | 3 | El comprador paga en Retador y el dinero queda retenido | Retador | No comprobado (sin venta) |
 | 4 | Retador avisa a DropshipPilot (`pedido_nuevo`, firmado) | Retador → `retador-avisos` | Firma comprobada con avisos reales (`prueba` y `tarifas_cambiadas`); **nunca ha llegado un `pedido_nuevo`** |
 | 5 | Si el aviso se pierde, el barrido lo recoge | `pedidos-barrido` (cada 30 min) | **Comprobado en datos**: 48 vueltas en 24 h sin fallos; llega a Retador con las 3 tiendas |
