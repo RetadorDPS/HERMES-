@@ -650,11 +650,12 @@ Deno.serve(async (req) => {
     }
     if (bytes.length < 1_000) return responder({ ok: false, error: "La foto no se pudo leer. Prueba con otra.", ...diagnostico });
     if (bytes.length > MAX_FOTO_BYTES) return responder({ ok: false, error: "La foto es demasiado grande. Prueba con otra o recórtala.", ...diagnostico });
-    const esJpeg = bytes[0] === 0xff && bytes[1] === 0xd8;
-    const esPng = bytes[0] === 0x89 && bytes[1] === 0x50;
-    if (!esJpeg && !esPng) return responder({ ok: false, error: "La foto tiene que ser JPG o PNG.", ...diagnostico });
+    // JPG, PNG o WebP (AliExpress aceptó una WebP en la prueba; el navegador de la app siempre manda JPEG)
+    const texto4 = (i: number) => String.fromCharCode(bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]);
+    const tipo = bytes[0] === 0xff && bytes[1] === 0xd8 ? "image/jpeg" : bytes[0] === 0x89 && bytes[1] === 0x50 ? "image/png" : texto4(0) === "RIFF" && texto4(8) === "WEBP" ? "image/webp" : null;
+    if (!tipo) return responder({ ok: false, error: "La foto tiene que ser JPG, PNG o WebP.", ...diagnostico });
     // Precio y disponibilidad para EE. UU., como la búsqueda por palabra
-    const r = await ali("aliexpress.ds.image.search", { shpt_to: "US", target_currency: MONEDA, target_language: "ES", product_cnt: 20 }, 1, { campo: "image_file_bytes", bytes, tipo: esJpeg ? "image/jpeg" : "image/png" });
+    const r = await ali("aliexpress.ds.image.search", { shpt_to: "US", target_currency: MONEDA, target_language: "ES", product_cnt: 20 }, 1, { campo: "image_file_bytes", bytes, tipo });
     if (!r.ok) {
       await marcarError(`AliExpress respondió con error al buscar por foto: ${r.mensaje}`);
       return responder({ ok: false, error: `AliExpress no pudo buscar con esa foto: ${r.mensaje}`, codigoAli: r.codigo, llamadasAAliExpress: llamadas, ...diagnostico });
