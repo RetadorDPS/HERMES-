@@ -65,6 +65,8 @@ const etiquetaCaracteristica = (c: string) => CARACTERISTICAS[c.toUpperCase()] ?
 interface Opcion {
   nombre: string;
   precio: number | null;
+  /** AliExpress marca así el envío sin coste (a veces sin escribir el precio) */
+  gratis?: boolean;
   diasMin: number | null;
   diasMax: number | null;
 }
@@ -244,10 +246,12 @@ export function FichaProveedor({ itemId, onClose }: { itemId: string | null; onC
       // En AliExpress el almacén lo decide cada cotización: que un almacén no tenga cotización para este destino no significa que falte
       if (!q) { if (item?.provider !== 'ALIEXPRESS') porCotizar.push(o); }
       else if (q.error || !q.opciones?.length) sinServicio.push(o);
-      else for (const op of q.opciones) filas.push({ origen: o, stock, ...op });
+      // Una opción «gratis» sin precio (AliExpress la manda así) cuesta 0: si no, quedaría al final y otra de pago saldría «más barata»
+      else for (const op of q.opciones) filas.push({ origen: o, stock, ...op, precio: op.precio ?? (op.gratis ? 0 : null) });
     }
     filas.sort((x, y) => (x.precio ?? 1e9) - (y.precio ?? 1e9));
-    const masRapida = [...filas].sort((x, y) => (x.diasMax ?? 1e9) - (y.diasMax ?? 1e9))[0];
+    // Más rápida = la que llega antes en el peor caso (días máximos); si empatan, la que puede llegar antes y luego la más barata
+    const masRapida = [...filas].sort((x, y) => (x.diasMax ?? 1e9) - (y.diasMax ?? 1e9) || (x.diasMin ?? 1e9) - (y.diasMin ?? 1e9))[0];
     const masBarata = filas[0];
     return { filas: filas.map((f) => ({ ...f, barata: f === masBarata, rapida: f === masRapida })), sinServicio, porCotizar };
   }, [destinoActivo, origenes, porOrigen, item?.provider]);

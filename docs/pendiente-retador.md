@@ -19,6 +19,7 @@ Al enviarlo: copiar el bloque del punto 3 (es UN solo mensaje) y apuntar aquí l
 | 9 | Envío gratis para el comprador | Permitirlo por producto (la parte de DropshipPilot ya está escrita) | Sin enviar |
 | 10 | Abrir DropshipPilot desde Retador | Botón «DropshipPilot» en el menú del vendedor de Retador que abre la app ya con la sesión iniciada (enlace firmado de un solo uso, como la vinculación), en la misma pestaña y no dentro de un marco: dentro de un marco no funcionan el acceso con Google ni el aviso de «Instalar la app». Si Retador tiene app Android propia, abrir DropshipPilot en el navegador del teléfono para que salga «Instalar». | Propuesta, sin enviar |
 | 11 | Proveedores nuevos | Acordar que los conectores de CATÁLOGO viven en DropshipPilot y los de COMPRA en Retador, con un contrato común (`docs/proveedores-registro-y-plan.md`) | Propuesta, sin enviar |
+| 12 | Buscar por foto desde el chat | La persona manda una foto en el chat («búscame esto»), Claude la sube con `retador_elegir_fotos` y llama a una herramienta NUEVA de DropshipPilot `buscar_por_foto` con la «ref». Retador, al reenviar la llamada, cambia la «ref» por una dirección https TEMPORAL (10 min) de esa foto en vuestro almacén, en JPEG de 800 px como mucho y menos de 95 KB (AliExpress no admite más de 100 KB). DropshipPilot la descarga SOLO de vuestro servidor de fotos, busca en AliExpress con el cupo del plan (la misma foto en 24 h no gasta) y devuelve los 10 parecidos; después `anadir_al_catalogo` y `preparar_publicacion` como siempre. Hace falta: (a) que digáis el servidor exacto de esas direcciones y (b) que el reenvío cambie la «ref» por la dirección | Propuesta, sin enviar; la parte de DropshipPilot NO está construida |
 
 ## 2. Por qué cada punto (datos reales)
 
@@ -102,6 +103,13 @@ Un producto de CJ publicado con solo el envío a EE. UU. cotizado en DropshipPil
 7) VELOCIDAD: dropship-config y dropship-estado tardaron 12 a 16 segundos cada una el 28/11/2026. Ahora el asistente las usa a menudo (preparar, publicar, editar): mira por qué tardan y acelera lo que se pueda.
 
 8) ENVÍO GRATIS PARA EL COMPRADOR por producto: ¿cuándo estará? En DropshipPilot ya está escrito, solo falta vuestro lado.
+
+9) BUSCAR POR FOTO DESDE EL CHAT (propuesta del 05/12/2026). DropshipPilot ya busca por foto en AliExpress (en la app funciona: con la foto de un producto, el primero de los 10 resultados era ese mismo producto). Daniel quiere hacerlo desde el chat: manda una foto, Claude la sube con retador_elegir_fotos y busca. Para eso:
+- DropshipPilot añadiría una herramienta buscar_por_foto (os llegaría sola por tools/list) que recibe "foto": la «ref» f:… de la foto.
+- Vosotros, al reenviarla, cambiáis la «ref» por una dirección https TEMPORAL (unos 10 minutos) de esa foto en vuestro almacén, en JPEG de 800 px como mucho y de menos de 95 KB (AliExpress no admite más de 100 KB). Nunca la foto en base64 dentro de la llamada.
+- Decidme el servidor exacto de esas direcciones: DropshipPilot SOLO descargará de ese servidor.
+- Busca con el cupo de búsquedas del plan del vendedor (la misma foto en 24 h no gasta) y devuelve los 10 más parecidos; luego anadir_al_catalogo y preparar_publicacion como siempre (ya probado: añadir un resultado de la foto funciona).
+Respóndeme si os parece bien y el servidor; DropshipPilot construye su parte cuando Daniel lo diga.
 ```
 
 ## 4. Historial de envíos
