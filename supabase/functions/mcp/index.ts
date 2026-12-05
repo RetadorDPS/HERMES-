@@ -33,7 +33,7 @@ import { GRUPOS_MCP } from "./grupos.ts";
 import { DEFAULT_RULE } from "../../../src/lib/pricing.ts";
 import { liquidacion, precioMinimoSinPerdida } from "../_compartido/retador-costes.ts";
 
-const VERSION_SERVIDOR = "1.1.1";
+const VERSION_SERVIDOR = "1.1.2";
 const PROTOCOLOS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const URL_SUPABASE = Deno.env.get("SUPABASE_URL")!;
 const CLAVE_SERVICIO = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
