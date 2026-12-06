@@ -121,3 +121,32 @@ export function noCompensa(o: any, todas: any[]): boolean {
     return (px < p && m > mx - VENTAJA_MINIMA_DIAS) || (px === p && m > mx);
   });
 }
+
+/** Margen de peso a partir del cual un envío cotizado con otra variante ya no vale para esta: +20 %. */
+export const MARGEN_PESO_COTIZADO = 1.2;
+
+/**
+ * Países cuyo envío se cotizó con una variante MÁS LIGERA que esta (más de un 20 %): para ella el envío real puede ser mayor
+ * y el «te quedan» con envío gratis sería demasiado optimista. CJ da peso por variante (en la base, 21 de 48 productos de CJ
+ * tienen variantes que pesan el doble o más que la más ligera); AliExpress da un solo peso para todo el producto.
+ * Si se desconoce el peso de alguna de las dos, no se marca (no se inventa). Si EE. UU. sale, también Cuba (pasa por EE. UU.).
+ */
+export function paisesConEnvioAproximado(ficha: any, pesoVariante: number | null, origenes: Set<string> | null = null): string[] {
+  if (typeof pesoVariante !== "number" || !(pesoVariante > 0)) return [];
+  const variantes: any[] = Array.isArray(ficha?.variantes) ? ficha.variantes : [];
+  const pesoDe = (id: unknown) => {
+    const v = variantes.find((x) => id != null && (String(x?.vid ?? "") === String(id) || String(x?.sku ?? "") === String(id)));
+    return typeof v?.pesoGramos === "number" && v.pesoGramos > 0 ? v.pesoGramos : null;
+  };
+  const salida = new Set<string>();
+  for (const [origen, destinos] of Object.entries<any>(ficha?.envio?.porOrigen ?? {})) {
+    if (origenes && !origenes.has(origen)) continue;
+    for (const [pais, q] of Object.entries<any>(destinos ?? {})) {
+      if (!Array.isArray(q?.opciones) || !q.opciones.length) continue;
+      const cotizada = pesoDe(q?.variante);
+      if (cotizada !== null && pesoVariante > cotizada * MARGEN_PESO_COTIZADO) salida.add(pais);
+    }
+  }
+  if (salida.has("US")) salida.add("CU");
+  return [...salida].sort();
+}

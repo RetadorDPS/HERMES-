@@ -47,6 +47,7 @@ import { envioAlHub, stockPorOrigen } from "./retador-stock.ts";
 import { efectoDeCancelacion, normalizarPedido, parsearRef } from "./retador-pedidos.ts";
 import { resenasParaRetador } from "./resenas.ts";
 import { envioParaRetador, huellaEnvio, type EnvioParaRetador } from "./retador-envio.ts";
+import { paisesConEnvioAproximado } from "./opciones-envio.ts";
 import { huellaResenas, planificarSincronizacion } from "./retador-sync.ts";
 import { decidirPrecioAuto } from "./retador-precio-auto.ts";
 import { reglaDeFila } from "./reglas-precio.ts";
@@ -315,6 +316,8 @@ interface VariantePreparada {
   precioMinimoUsd: number | null;
   /** Envío estimado por país (USD) con las cotizaciones reales del proveedor; Cuba = tramo al centro de EE. UU. + tramo a Cuba por peso. Solo países con cotización. */
   enviosPais: Record<string, number>;
+  /** Países cuyo envío se cotizó con una variante más de un 20 % más ligera (el envío real de esta puede ser mayor). */
+  envioAproximadoEn: string[];
 }
 
 /** Envío estimado por país para una variante: la cotización real más barata desde el almacén que tiene el stock; Cuba sale del coste puesto en Cuba. */
@@ -358,6 +361,8 @@ function prepararVariantes(ficha: any, proveedor: "cj" | "aliexpress", tarifas: 
       faltan,
       precioMinimoUsd: coste && tarifas ? precioMinimoPorBase("producto", coste.total, tarifas, coste.producto) : null,
       enviosPais: enviosPorPais(ficha, proveedor, origenesConStock, coste),
+      // Países cuyo envío se cotizó con una variante bastante más ligera: para esta el envío real puede costar más
+      envioAproximadoEn: paisesConEnvioAproximado(ficha, typeof v.pesoGramos === "number" ? v.pesoGramos : null, proveedor === "cj" ? origenesConStock : null),
     };
   });
   return { variantes, hub };

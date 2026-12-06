@@ -317,7 +317,7 @@ export function ProductosRetador({ tienda }: { tienda: TiendaRetador }) {
                   )}
                   {tienda.capacidades?.envio_incluido && p.status !== 'ARCHIVED' && (
                     <Button size="sm" variant="outline" disabled={!!ocupado} onClick={() => setIncluido({ id: p.id, paises: p.envioIncluido })}>
-                      <Truck /> Envío incluido{p.envioIncluido.length ? ` (${p.envioIncluido.length})` : ''}
+                      <Truck /> Envío gratis{p.envioIncluido.length ? ` (${p.envioIncluido.length})` : ''}
                     </Button>
                   )}
                   {tienda.resenasProveedor && p.status !== 'ARCHIVED' && (
@@ -340,7 +340,7 @@ export function ProductosRetador({ tienda }: { tienda: TiendaRetador }) {
               {editando !== p.id && p.status !== 'ARCHIVED' && <p className="text-[11px] text-muted-foreground">Pausar solo lo oculta del mercado (sigue en tu perfil de Retador). Eliminar lo quita de los dos sitios.</p>}
               {incluido?.id === p.id && (
                 <div className="space-y-2 rounded-lg border border-white/[0.07] bg-white/[0.02] p-3 text-[12px]">
-                  <p className="font-medium">Envío incluido en tu precio</p>
+                  <p className="font-medium">Envío gratis para el comprador (lo pagas tú)</p>
                   <p className="text-[11.5px] text-muted-foreground">
                     En los países que marques, el comprador no paga envío aparte: sale de tu precio. Solo se puede con el envío ya cotizado a ese país y sin
                     que pierdas dinero; si no, te dirá qué falta.

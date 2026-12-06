@@ -203,7 +203,7 @@ export function PedidosReal() {
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="text-[13px] font-semibold">Pedido {v.numero ?? v.pedidoId.slice(0, 8)}</p>
                         <Badge variant={d.variante}>{d.texto}</Badge>
-                        {v.envioIncluido && <Badge variant="outline">Envío incluido</Badge>}
+                        {v.envioIncluido && <Badge variant="outline">Envío gratis</Badge>}
                         {v.actualizadoEn && <span className="ml-auto text-[11px] text-muted-foreground">{formatRelative(new Date(v.actualizadoEn))}</span>}
                       </div>
                       <p className="text-[13px]">
@@ -219,7 +219,7 @@ export function PedidosReal() {
                         <ul className="mt-1 space-y-0.5">
                           <li>Cobrado al comprador: {usd(v.cobrado)}</li>
                           <li>− Producto: {usd(v.producto)}</li>
-                          <li>− Envío: {usd(v.envio)}{v.envioIncluido ? ' (incluido en tu precio)' : ' (lo pagó el comprador aparte)'}</li>
+                          <li>− Envío: {usd(v.envio)}{v.envioIncluido ? ' (envío gratis para el comprador: lo pagas tú)' : ' (lo pagó el comprador aparte)'}</li>
                           <li>− Pasarela de pago: {usd(v.pasarela)}</li>
                           <li>− Comisión de Retador: {usd(v.comision)}</li>
                           <li>

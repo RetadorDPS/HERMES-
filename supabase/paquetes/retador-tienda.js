@@ -615,6 +615,26 @@ function opcionesQueCompensan(opciones, proveedor = null) {
     mas_rapida: i === n - 1
   }));
 }
+var MARGEN_PESO_COTIZADO = 1.2;
+function paisesConEnvioAproximado(ficha, pesoVariante, origenes = null) {
+  if (typeof pesoVariante !== "number" || !(pesoVariante > 0)) return [];
+  const variantes = Array.isArray(ficha?.variantes) ? ficha.variantes : [];
+  const pesoDe = (id) => {
+    const v = variantes.find((x) => id != null && (String(x?.vid ?? "") === String(id) || String(x?.sku ?? "") === String(id)));
+    return typeof v?.pesoGramos === "number" && v.pesoGramos > 0 ? v.pesoGramos : null;
+  };
+  const salida = /* @__PURE__ */ new Set();
+  for (const [origen, destinos] of Object.entries(ficha?.envio?.porOrigen ?? {})) {
+    if (origenes && !origenes.has(origen)) continue;
+    for (const [pais, q] of Object.entries(destinos ?? {})) {
+      if (!Array.isArray(q?.opciones) || !q.opciones.length) continue;
+      const cotizada = pesoDe(q?.variante);
+      if (cotizada !== null && pesoVariante > cotizada * MARGEN_PESO_COTIZADO) salida.add(pais);
+    }
+  }
+  if (salida.has("US")) salida.add("CU");
+  return [...salida].sort();
+}
 
 // supabase/functions/_compartido/retador-envio.ts
 var MAX_DESTINOS = 100;
@@ -671,7 +691,8 @@ function envioParaRetador(ficha, origenesConStock, opciones = {}) {
           dias_max: o.dias_max,
           seguimiento: o.seguimiento,
           predeterminada: o.predeterminada,
-          mas_rapida: o.mas_rapida
+          mas_rapida: o.mas_rapida,
+          origen: o.origen && /^[A-Z]{2}$/.test(o.origen) ? o.origen : null
         }));
       }
     }
@@ -1090,7 +1111,9 @@ function prepararVariantes(ficha, proveedor, tarifas) {
       coste,
       faltan,
       precioMinimoUsd: coste && tarifas ? precioMinimoPorBase("producto", coste.total, tarifas, coste.producto) : null,
-      enviosPais: enviosPorPais(ficha, proveedor, origenesConStock, coste)
+      enviosPais: enviosPorPais(ficha, proveedor, origenesConStock, coste),
+      // Países cuyo envío se cotizó con una variante bastante más ligera: para esta el envío real puede costar más
+      envioAproximadoEn: paisesConEnvioAproximado(ficha, typeof v.pesoGramos === "number" ? v.pesoGramos : null, proveedor === "cj" ? origenesConStock : null)
     };
   });
   return { variantes, hub };

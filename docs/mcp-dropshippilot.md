@@ -17,7 +17,7 @@ quitada) para que haya un solo MCP.
 Contrato completo en `docs/contrato-retador.md` → «Contrato 1.9». En corto: `POST …/functions/v1/mcp`, cabecera
 `x-retador-firma` (mismo esquema y secreto que los avisos), cuerpo JSON-RPC (`tools/list`, `tools/call` con `vendedor_id`).
 
-## Herramientas (14)
+## Herramientas (15)
 
 El asistente hace lo mismo que el vendedor en la app, sin abrirla: desde un enlace (que le da la persona o que encuentra) o
 desde el catálogo, revisa variantes y precios, ajusta lo que pida la persona y lo deja publicado y listo para vender.
@@ -26,6 +26,7 @@ desde el catálogo, revisa variantes y precios, ajusta lo que pida la persona y 
 |---|---|---|
 | `mi_cuenta` | Plan, lo que queda (hoy y en el periodo), «a la vez», Retador vinculado | nada |
 | `buscar_en_proveedor` | Busca en AliExpress o CJ por palabras (en español) | 1 búsqueda (repetida en 24 h no gasta) |
+| `buscar_por_foto` | (v94) Busca en AliExpress productos parecidos a una foto del chat: la «ref» `f:…` o la miniatura de Retador; solo descarga de la carpeta del propio vendedor en el almacén de Retador (`product-images/<vendedor_id>/c-<id>-thumb.jpg`, `mcp/fotos.ts`); resultados sin coste (el de la foto es de oferta) | 1 búsqueda (la misma foto en 24 h no gasta) |
 | `mi_catalogo` | Lista el catálogo con filtros (texto, categoría sencilla, proveedor, solo listos) | nada |
 | `ver_producto` | Ficha: variantes con coste y existencias, peso, envío por país, países sin envío | nada |
 | `anadir_al_catalogo` | Trae un producto por su enlace con ficha y envío a EE. UU. | 1 «añadir» (al día no gasta) |
@@ -57,3 +58,15 @@ vincular → «conecta DropshipPilot», firma falsa → 401. **NO probado** (gas
 buscar, añadir, completar ficha, cotizar, publicar, editar, precio automático y eliminar desde el asistente (usan las mismas
 puertas que la app), ni el peso por variante ni el envío incluido al editar contra el Retador real, ni nada desde el MCP de
 Retador (falta que Retador lo construya).
+
+## v94 (06/12/2026): buscar por foto y métodos de envío
+
+- `buscar_por_foto` (función `mcp` v8): probado de verdad firmando como Retador con una foto subida a Retador con
+  `retador_importar_fotos_url` (la de la lámpara 3256811555154868): 10 lámparas y marcos de embarazo parecidos, uno marcado
+  «ya en el catálogo». La ruta de las fotos de Retador (`product-images/<vendedor_id>/c-<id>-thumb.jpg` y `c-<id>.jpg`) se
+  comprobó con esa foto; NO es un contrato escrito de Retador (se le pide que la mantenga o avise). Retador relee `tools/list`
+  cada hora, así que la herramienta le aparece sola como `dropship_buscar_por_foto`.
+- `ver_producto` y `cotizar_envio` devuelven en `metodos` los métodos de envío que compensan (regla de
+  `_compartido/opciones-envio.ts`); `preparar_publicacion` avisa con `envio_aproximado_en` cuando el envío se cotizó con una
+  variante más de un 20 % más ligera.
+- Al comprador el envío incluido se le llama «Envío gratis», nunca «incluido en el precio» (instrucciones del servidor).

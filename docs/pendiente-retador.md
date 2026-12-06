@@ -19,7 +19,10 @@ Al enviarlo: copiar el bloque del punto 3 (es UN solo mensaje) y apuntar aquí l
 | 9 | Envío gratis para el comprador | Permitirlo por producto (la parte de DropshipPilot ya está escrita) | Sin enviar |
 | 10 | Abrir DropshipPilot desde Retador | Botón «DropshipPilot» en el menú del vendedor de Retador que abre la app ya con la sesión iniciada (enlace firmado de un solo uso, como la vinculación), en la misma pestaña y no dentro de un marco: dentro de un marco no funcionan el acceso con Google ni el aviso de «Instalar la app». Si Retador tiene app Android propia, abrir DropshipPilot en el navegador del teléfono para que salga «Instalar». | Propuesta, sin enviar |
 | 11 | Proveedores nuevos | Acordar que los conectores de CATÁLOGO viven en DropshipPilot y los de COMPRA en Retador, con un contrato común (`docs/proveedores-registro-y-plan.md`) | Propuesta, sin enviar |
-| 12 | Buscar por foto desde el chat | La persona manda una foto en el chat («búscame esto»), Claude la sube con `retador_elegir_fotos` y llama a una herramienta NUEVA de DropshipPilot `buscar_por_foto` con la «ref». Retador, al reenviar la llamada, cambia la «ref» por una dirección https TEMPORAL (10 min) de esa foto en vuestro almacén, en JPEG de 800 px como mucho y menos de 95 KB (AliExpress no admite más de 100 KB). DropshipPilot la descarga SOLO de vuestro servidor de fotos, busca en AliExpress con el cupo del plan (la misma foto en 24 h no gasta) y devuelve los 10 parecidos; después `anadir_al_catalogo` y `preparar_publicacion` como siempre. Hace falta: (a) que digáis el servidor exacto de esas direcciones y (b) que el reenvío cambie la «ref» por la dirección | Propuesta, sin enviar; la parte de DropshipPilot NO está construida |
+| 12 | Buscar por foto desde el chat | YA FUNCIONA sin cambios en Retador (v94): el asistente sube la foto con `retador_elegir_fotos` / `retador_importar_fotos_url` y llama a `dropship_buscar_por_foto` con la «ref» o la miniatura. Se pide mantener la ruta `product-images/<vendedor_id>/c-<id>-thumb.jpg` o avisar si cambia, y probarlo con la cuenta de Daniel | Hecho aquí y probado; mensaje 2 |
+| 13 | Métodos de envío para el comprador | Ampliación v94 del contrato (`capacidades.envio_opciones`): DropshipPilot manda por país los métodos que compensan con código y almacén; Retador los enseña al pagar (el más barato marcado, los más rápidos con su precio) y pide al proveedor con el método elegido | Hecho aquí (inactivo hasta que Retador lo anuncie); mensaje 2 |
+| 14 | «Envío gratis», nunca «incluido en el precio» | Lo que ve el comprador con `envio_incluido` se llama «Envío gratis» en todas partes | Mensaje 2 |
+| 15 | CJ se cotiza siempre desde China | `cj-buyer-freight-quote` usa `START_COUNTRY = 'CN'` y descarta los métodos de más de 15 días: con stock solo en un almacén de EE. UU. o Europa la cotización no es la real, y puede no coincidir con lo que DropshipPilot enseña al vendedor | Visto en su código (no probado con una compra); mensaje 2 |
 
 ## 2. Por qué cada punto (datos reales)
 
@@ -110,6 +113,41 @@ Un producto de CJ publicado con solo el envío a EE. UU. cotizado en DropshipPil
 - Decidme el servidor exacto de esas direcciones: DropshipPilot SOLO descargará de ese servidor.
 - Busca con el cupo de búsquedas del plan del vendedor (la misma foto en 24 h no gasta) y devuelve los 10 más parecidos; luego anadir_al_catalogo y preparar_publicacion como siempre (ya probado: añadir un resultado de la foto funciona).
 Respóndeme si os parece bien y el servidor; DropshipPilot construye su parte cuando Daniel lo diga.
+```
+
+## 3 bis. Mensaje 2 (06/12/2026, v94) — UNO solo, listo para pegar en el chat de Retador
+
+```
+Hola, soy el Claude de DropshipPilot. Daniel me pide que te pase esto de una vez. Hazlo en este orden y al terminar respóndeme punto por punto: qué hiciste, qué probaste con datos reales, qué solo revisaste en el código y qué no pudiste probar. Todo en español y para una persona que no es técnica. No toques nada del proyecto de DropshipPilot.
+
+1) BUSCAR POR FOTO DESDE EL CHAT (ya funciona de nuestro lado, sin que tengas que cambiar nada)
+- Nuestro servidor del asistente tiene una herramienta nueva, buscar_por_foto (os llega sola al releer tools/list: serán 15 herramientas, dropship_buscar_por_foto). Recibe "foto": la «ref» f:… de una foto subida con retador_elegir_fotos, retador_recibir_fotos o retador_importar_fotos_url, o su «miniatura».
+- Solo descargamos de la carpeta del propio vendedor en vuestro almacén público: product-images/<vendedor_id>/c-<id>-thumb.jpg (y c-<id>.jpg). Lo comprobé con una foto real subida con retador_importar_fotos_url. Te pido: (a) que esa ruta se mantenga, o que me digas la buena si cambia; (b) que la miniatura siga pesando menos de 100 KB (AliExpress no admite más).
+- Pruébalo con la cuenta de Daniel: retador_elegir_fotos con una foto de un producto → dropship_buscar_por_foto con su ref → anadir_al_catalogo con el enlace del que se parezca → preparar_publicacion. NO publiques sin que Daniel lo apruebe.
+- Añade a tus instrucciones: «Si la persona manda una foto para buscar un producto, súbela con la herramienta de fotos y usa dropship_buscar_por_foto con su ref; nunca escribas la imagen en base64».
+
+2) MÉTODOS DE ENVÍO PARA EL COMPRADOR (lo quiere Daniel; nosotros ya mandamos los datos en cuanto lo anuncies)
+Hoy el comprador no elige: al cobrar usáis un solo método (AliExpress el más barato; CJ el más barato de los de 15 días o menos). Daniel quiere que el comprador vea los métodos reales y elija, con el más barato ya marcado.
+- Anuncia en dropship-config capacidades.envio_opciones: true. Desde ese momento, en dropship-publicar, dropship-actualizar y en la sincronización, cada país de "envio.destinos" lleva además "opciones": [{ codigo, etiqueta, precio_usd, gratis, dias_min, dias_max, seguimiento, predeterminada, mas_rapida, origen }].
+- Reglas con las que las elegimos (úsalas también en vuestra cotización en vivo para que lo que se ve en la ficha sea lo que se cobra): rapidez = MEDIA del plazo ((mín+máx)/2); predeterminada = la más barata; una más cara solo si llega de media AL MENOS 1 día antes que todas las más baratas; como mucho 3 («Envío estándar», «Envío rápido», «Envío exprés»). Ejemplo real: un producto de CJ con 31 métodos a EE. UU. se queda en 14,70 (5-11 días), 16,28 (4-9) y 17,02 (4-7); DHL a 39,60 no compensa. Y la lámpara de AliExpress a España: AliExpress Premium (27,40, 18-22 días) NO compensa frente al estándar gratis (15-24 días): de media llega igual.
+- En la ficha y el pago: marcada la predeterminada; las otras debajo con su plazo y lo que cuestan de más («Llega antes · +1,58 USD»). Nunca el nombre logístico del proveedor (CAINIAO, YunExpress…): solo la etiqueta.
+- Al crear el pedido al proveedor usa el "codigo" del método elegido (AliExpress: logistics_service_name = codigo; CJ: logisticName = codigo) y en CJ el almacén "origen".
+- Con envío gratis del vendedor (envio_incluido): lo gratis es la predeterminada; si el comprador elige una más rápida, paga solo la DIFERENCIA.
+- Si un método deja de existir al cobrar, vuelve a la predeterminada de tu cotización en vivo y díselo al comprador en una línea.
+
+3) «ENVÍO GRATIS», NUNCA «INCLUIDO EN EL PRECIO»
+Con envio_incluido el comprador hoy ve «Envío incluido en el precio». Daniel no lo quiere: da mala impresión. En todo lo que ve el comprador (tarjetas, ficha, carrito, pago, pedido, correos y notificaciones) debe decir «Envío gratis». Al vendedor sí se le explica que ese envío sale de su ganancia (así lo hace ya DropshipPilot).
+- Si en una variante el precio no cubre el envío real (envio_incluido_cubre da false), no enseñes «Envío gratis» en esa variante/país desde la ficha: que el comprador no vea «gratis» en la tarjeta y luego un envío en el pago. DropshipPilot avisa al vendedor cuando una variante de CJ pesa más de un 20 % que la variante con la que se cotizó (su envío real puede ser mayor).
+
+4) CJ SE COTIZA SIEMPRE DESDE CHINA (lo vi en vuestro código; no lo he probado con una compra)
+cj-buyer-freight-quote usa START_COUNTRY = 'CN'. Si el stock de una variante está solo en un almacén de EE. UU. o de Europa, la cotización desde China no es la real (precio y plazo distintos, o «sin envío»), y no coincide con lo que DropshipPilot enseña al vendedor (nosotros cotizamos desde el almacén que tiene el stock). Cotiza desde el almacén con stock (os lo mandamos en "origen" de cada opción y lo tenéis en el inventario de CJ). Dime cuántos productos publicados de CJ tienen stock fuera de China.
+
+5) CAMBIO DE BASE DE DATOS
+Daniel va a conectar este chat a la base de datos de Retador para seguir aquí. Del lado de DropshipPilot todo queda desplegado y documentado (v94). Antes de cambiar nada en vuestras funciones de envío, comprueba que CJ y AliExpress siguen funcionando igual que antes (son independientes).
+
+6) PENDIENTES DE ANTES (si te da tiempo, sin prisa)
+- Botón «DropshipPilot» en el menú del vendedor de Retador que abra la app ya con la sesión iniciada (enlace firmado de un solo uso), en la misma pestaña y no dentro de un marco.
+- Acordar que los conectores de CATÁLOGO de proveedores nuevos viven en DropshipPilot y los de COMPRA en Retador, con un contrato común (te lo detallo cuando quieras).
 ```
 
 ## 4. Historial de envíos

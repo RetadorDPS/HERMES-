@@ -72,6 +72,19 @@ test('hacia Retador: sin la capacidad no viajan opciones (igual que antes); con 
   assert.deepEqual(sin.destinos.map((d) => [d.pais, d.precio_usd, d.gratis, 'opciones' in d]), [['US', 2.65, false, false], ['ES', 0, true, false]]);
   const con = envioParaRetador(fichaLampara, null, { conOpciones: true, proveedor: 'aliexpress' })!;
   const es = con.destinos.find((d) => d.pais === 'ES')!;
-  assert.deepEqual(es.opciones, [{ codigo: 'CAINIAO_STANDARD', etiqueta: 'Envío estándar', precio_usd: 0, gratis: true, dias_min: 15, dias_max: 24, seguimiento: true, predeterminada: true, mas_rapida: true }]);
+  assert.deepEqual(es.opciones, [{ codigo: 'CAINIAO_STANDARD', etiqueta: 'Envío estándar', precio_usd: 0, gratis: true, dias_min: 15, dias_max: 24, seguimiento: true, predeterminada: true, mas_rapida: true, origen: 'CN' }]);
   assert.ok(!JSON.stringify(con).includes('AliExpress'), 'el nombre logístico del proveedor no viaja a Retador');
+});
+
+import { paisesConEnvioAproximado } from '../../supabase/functions/_compartido/opciones-envio';
+
+test('envío aproximado: una variante que pesa más de un 20 % que la cotizada lo dice (y Cuba sigue a EE. UU.)', () => {
+  const ficha = {
+    variantes: [{ vid: 'A', pesoGramos: 727 }, { vid: 'B', pesoGramos: 1500 }],
+    envio: { porOrigen: { CN: { US: { variante: 'A', opciones: [{ precio: 5, diasMin: 5, diasMax: 9 }] }, ES: { variante: 'B', opciones: [{ precio: 9, diasMin: 7, diasMax: 12 }] } } } },
+  };
+  assert.deepEqual(paisesConEnvioAproximado(ficha, 1500), ['CU', 'US']); // EE. UU. se cotizó con la de 727 g
+  assert.deepEqual(paisesConEnvioAproximado(ficha, 800), []); // +10 %: vale
+  assert.deepEqual(paisesConEnvioAproximado(ficha, null), []); // sin peso no se marca
+  assert.deepEqual(paisesConEnvioAproximado(ficha, 1500, new Set(['US'])), []); // otro almacén
 });

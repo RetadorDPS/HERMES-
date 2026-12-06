@@ -160,8 +160,8 @@ export function PublicarEnRetador({ itemId, titulo, categoriaProveedor, onClose 
   if (marcadas.length > maxVariantes) problemas.push(`Has elegido ${marcadas.length} variantes y Retador admite ${maxVariantes} como máximo: quita ${marcadas.length - maxVariantes}.`);
   if (sinPrecio.length) problemas.push('Pon un precio válido a todas las variantes elegidas.');
   if (perdidas.length) problemas.push('Hay variantes por debajo del precio mínimo o con las que perderías dinero. Sube el precio al mínimo que se indica.');
-  if (paisesSinEnvio.length) problemas.push(`No hay envío cotizado a ${paisesSinEnvio.map(nombrePais).join(', ')} en alguna variante elegida: cotízalo en la ficha o quita ese país del envío incluido.`);
-  if (paisesConPerdida.length) problemas.push(`Con el envío incluido a ${paisesConPerdida.map(nombrePais).join(', ')} perderías dinero en alguna variante: sube el precio o quita ese país.`);
+  if (paisesSinEnvio.length) problemas.push(`No hay envío cotizado a ${paisesSinEnvio.map(nombrePais).join(', ')} en alguna variante elegida: cotízalo en la ficha o quita ese país del envío gratis.`);
+  if (paisesConPerdida.length) problemas.push(`Con el envío gratis a ${paisesConPerdida.map(nombrePais).join(', ')} perderías dinero en alguna variante: sube el precio o quita ese país.`);
   if (!cat || !subcat) problemas.push('Elige categoría y subcategoría.');
   if (!tituloEdit.trim()) problemas.push('Escribe el título.');
   if (tituloEdit.length > 150) problemas.push('El título pasa de 150 caracteres.');
@@ -307,7 +307,7 @@ export function PublicarEnRetador({ itemId, titulo, categoriaProveedor, onClose 
                   {admiteEnvioIncluido ? (
                     <div className="space-y-1.5 border-t border-white/[0.07] pt-2">
                       <p>
-                        <b>Envío gratis para el comprador</b> (envío incluido en tu precio; opcional, por país). En los países que marques tu comprador ve «Envío incluido en el precio» y no paga envío aparte: el envío sale de tu ganancia.
+                        <b>Envío gratis para el comprador</b> (opcional, por país). En los países que marques tu comprador ve «Envío gratis» y no paga envío aparte; el envío lo pagas tú de tu ganancia, y aquí ves cuánto te queda con él descontado.
                         Recomendado: uno o pocos países.
                       </p>
                       {paisesConEnvio.length === 0 ? (
@@ -331,7 +331,7 @@ export function PublicarEnRetador({ itemId, titulo, categoriaProveedor, onClose 
                     <label className="flex items-start gap-2 opacity-60">
                       <input type="radio" disabled className="mt-0.5" />
                       <span>
-                        <b>Envío gratis para el comprador</b> (incluido en tu precio): Retador no lo tiene activado ahora mismo para tu cuenta. Pulsa «Actualizar datos» en Tiendas y vuelve a abrir esta pantalla.
+                        <b>Envío gratis para el comprador</b>: Retador no lo tiene activado ahora mismo para tu cuenta. Pulsa «Actualizar datos» en Tiendas y vuelve a abrir esta pantalla.
                       </span>
                     </label>
                   )}
@@ -444,7 +444,7 @@ export function PublicarEnRetador({ itemId, titulo, categoriaProveedor, onClose 
                             <div className="mt-2 space-y-1.5 pl-6">
                               {c.envio > 0 && (
                                 <p className="text-muted-foreground">
-                                  Tu comprador verá en Retador: <b className="text-foreground">{usd(c.totalComprador)}</b> a pagar ({usd(c.precio)} del producto + {usd(c.envio)} de envío estimado).
+                                  Tu comprador verá en Retador: <b className="text-foreground">{usd(c.totalComprador)}</b> a pagar ({usd(c.precio)} del producto + {usd(c.envio)} de envío estimado{v.envioAproximadoEn?.includes('US') ? ', aproximado: se cotizó con una variante más ligera' : ''}).
                                 </p>
                               )}
                               {admiteEnvioIncluido &&
@@ -457,8 +457,13 @@ export function PublicarEnRetador({ itemId, titulo, categoriaProveedor, onClose 
                                   );
                                   return (
                                     <p key={pais} className={ci.neto < 0 ? 'text-rose-300' : 'text-emerald-300'}>
-                                      Con envío incluido a {nombrePais(pais)} ({usd(ci.envio)}): te quedan <b>{usd(ci.neto)}</b>
+                                      Con envío gratis a {nombrePais(pais)} (te cuesta {usd(ci.envio)}): te quedan <b>{usd(ci.neto)}</b>
                                       {ci.neto < 0 ? ` · perderías dinero; precio mínimo ${usd(ci.minimo)}` : ` · precio mínimo ${usd(ci.minimo)}`}
+                                      {v.envioAproximadoEn?.includes(pais) && (
+                                        <span className="block text-amber-300">
+                                          Aproximado: el envío se cotizó con una variante más ligera y esta puede costar más. Si no alcanza, Retador cobra el envío al comprador en vez de darlo gratis (tú nunca pierdes).
+                                        </span>
+                                      )}
                                     </p>
                                   );
                                 })}

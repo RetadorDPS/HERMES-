@@ -22,6 +22,8 @@ export interface VarianteServidor {
   faltan: string[];
   /** Envío estimado por país (USD) con las cotizaciones reales del proveedor (Cuba incluida si se pudo calcular). */
   enviosPais?: Record<string, number>;
+  /** Países cuyo envío se cotizó con una variante bastante más ligera: para esta el envío real puede ser mayor. */
+  envioAproximadoEn?: string[];
 }
 
 export interface Preparacion {

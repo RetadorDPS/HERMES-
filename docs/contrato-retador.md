@@ -321,3 +321,30 @@ Lo que DropshipPilot manda ahora a Retador además (v87, `retador-tienda` v18):
 - `envio_incluido` en `dropship-actualizar` (cambiar los países de un producto ya publicado; [] lo quita), con las mismas
   comprobaciones que al publicar (envío cotizado y sin pérdida). Si solo cambia el precio de un producto con envío incluido, se
   vuelve a comprobar con sus países.
+
+## Ampliación v94 (06/12/2026, propuesta de DropshipPilot; mismo `version_contrato: 1`) — métodos de envío para el comprador
+
+Hasta ahora `envio.destinos[]` lleva por país UNA opción (la más barata). Si Retador anuncia `capacidades.envio_opciones: true`
+en `dropship-config`, cada destino lleva además `opciones` (si no lo anuncia, no se manda nada nuevo: la carga es la de
+siempre). Lo calcula `supabase/functions/_compartido/opciones-envio.ts` con las cotizaciones reales de la ficha:
+
+```json
+{ "pais": "ES", "dias_min": 15, "dias_max": 24, "precio_usd": 0, "gratis": true,
+  "opciones": [
+    { "codigo": "CAINIAO_STANDARD", "etiqueta": "Envío estándar", "precio_usd": 0, "gratis": true, "dias_min": 15, "dias_max": 24,
+      "seguimiento": true, "predeterminada": true, "mas_rapida": true, "origen": "CN" } ] }
+```
+
+Reglas:
+- Precio = el del proveedor; «gratis» sin precio = 0. Rapidez = MEDIA del plazo ((mín + máx) / 2).
+- Predeterminada = la más barata (a igualdad, la más rápida). Es la que paga el comprador si no cambia nada y la que cubre el
+  envío gratis del vendedor (`envio_incluido`); si el comprador elige otra, paga la DIFERENCIA.
+- Una opción más cara solo se manda si llega de media AL MENOS 1 día antes que todas las más baratas. Como mucho 3:
+  «Envío estándar», «Envío rápido» y «Envío exprés». Ejemplo real (CJ 1453924129165152256 → EE. UU., 31 métodos): 14,70
+  (5-11 días), 16,28 (4-9) y 17,02 (4-7); DHL a 39,60 (3-7) no se manda porque de media no llega antes.
+- `codigo` = método del proveedor para crear el pedido (AliExpress `code`, p. ej. `CAINIAO_STANDARD`; CJ `logisticName`).
+  Null si el proveedor no lo dio. El nombre logístico del proveedor NUNCA viaja (el comprador no debe verlo).
+- `origen` = almacén de salida de ese método (CJ hay que pedirlo desde el almacén que tiene el stock).
+- Las opciones son por producto (cotizadas con la variante más barata con existencias). En CJ, si una variante pesa más de un
+  20 % que la cotizada, DropshipPilot lo avisa al vendedor (`envioAproximadoEn` en `preparar`); la cotización en vivo de
+  Retador al cobrar sigue mandando.

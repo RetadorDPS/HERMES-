@@ -34,6 +34,8 @@ export interface OpcionParaRetador {
   seguimiento: boolean | null;
   predeterminada: boolean;
   mas_rapida: boolean;
+  /** Almacén de salida (ISO-2) de ese método, si se sabe: CJ hay que pedirlo desde el almacén que tiene el stock. */
+  origen: string | null;
 }
 
 export interface EnvioParaRetador {
@@ -104,6 +106,7 @@ export function envioParaRetador(
         destino.opciones = lista.map((o) => ({
           codigo: o.codigo, etiqueta: o.etiqueta, precio_usd: o.precio_usd, gratis: o.gratis, dias_min: o.dias_min, dias_max: o.dias_max,
           seguimiento: o.seguimiento, predeterminada: o.predeterminada, mas_rapida: o.mas_rapida,
+          origen: o.origen && /^[A-Z]{2}$/.test(o.origen) ? o.origen : null,
         }));
       }
     }

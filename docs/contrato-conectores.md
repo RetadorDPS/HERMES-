@@ -170,3 +170,11 @@ que el vendedor activó, con sus frenos.
   grande: el navegador reduce la foto por debajo de 95 KB.
 - CJ: en su web y su aplicación se busca por foto, pero en lo que se pudo ver de su API solo se busca por palabra. No se
   probó a ciegas contra CJ (ya congeló el acceso dos veces). Mientras CJ no la ofrezca, la búsqueda por foto es solo de AliExpress.
+
+## 11. Método de envío: código y seguimiento (06/12/2026, v94)
+
+Cada opción de envío de la ficha puede llevar `codigo` (el método en el proveedor, para crear el pedido con él: AliExpress
+`code`, CJ `logisticName`) y `seguimiento` (booleano, solo si el proveedor lo informa). `ali-catalogo` v27 los guarda; las
+fichas anteriores se rellenaron desde la respuesta original guardada en `raw` (157 de 182 opciones; las otras 25 no estaban en
+esa respuesta y se quedan sin código). Si el proveedor dice «envío gratis», el precio es 0 aunque traiga otro número. Qué
+métodos se ofrecen al comprador lo decide `_compartido/opciones-envio.ts` (ver `docs/contrato-retador.md`, ampliación v94).
