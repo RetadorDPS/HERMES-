@@ -30,10 +30,11 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { planPublicacion, revisarVariantes, tituloLimpio, type Preparacion } from "../../../src/lib/retador/plan-publicacion.ts";
 import { GRUPOS_MCP } from "./grupos.ts";
+import { direccionesFoto, MAX_FOTO_BYTES } from "./fotos.ts";
 import { DEFAULT_RULE } from "../../../src/lib/pricing.ts";
 import { liquidacion, precioMinimoSinPerdida } from "../_compartido/retador-costes.ts";
 
-const VERSION_SERVIDOR = "1.1.2";
+const VERSION_SERVIDOR = "1.2.0";
 const PROTOCOLOS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const URL_SUPABASE = Deno.env.get("SUPABASE_URL")!;
 const CLAVE_SERVICIO = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -52,7 +53,7 @@ const rpcError = (id: unknown, code: number, message: string) => ({ jsonrpc: "2.
 
 const INSTRUCCIONES = [
   "DropshipPilot (dentro de Retador): catálogo de productos de CJ Dropshipping y AliExpress para vender en tu tienda de Retador. Todo se hace como el vendedor y con los límites de su plan.",
-  "Flujo normal: buscar_en_proveedor (o un enlace de CJ/AliExpress que te dé la persona o que encuentres) → anadir_al_catalogo → (completar_ficha y cotizar_envio si hace falta) → preparar_publicacion → enseñar la propuesta (variantes, precios, lo que le queda, categoría) y ajustar lo que pida la persona (qué variantes, qué precios, título, descripción, envío incluido) → publicar_en_retador con confirmado: true.",
+  "Flujo normal: buscar_en_proveedor (o buscar_por_foto si la persona te pasa una foto, o un enlace de CJ/AliExpress que te dé la persona o que encuentres) → anadir_al_catalogo → (completar_ficha y cotizar_envio si hace falta) → preparar_publicacion → enseñar la propuesta (variantes, precios, lo que le queda, categoría) y ajustar lo que pida la persona (qué variantes, qué precios, título, descripción, envío incluido) → publicar_en_retador con confirmado: true.",
   "Después de publicar: mis_productos_en_retador para verlos, editar_producto_en_retador para cambiar precios, pausar, reactivar, título, descripción o envío incluido, precio_automatico para encenderlo o apagarlo y eliminar_de_retador para quitarlo. Todo lo que cambia algo se hace solo con el permiso de la persona.",
   "Antes de gastar cupo (buscar, añadir, completar fichas, cotizar), di qué vas a hacer; mi_cuenta dice lo que queda. Lo que ya está al día no gasta nada.",
   "Para publicar en Retador basta el envío a EE. UU. (Estados Unidos); Cuba se calcula con ese mismo tramo. Otros países solo si la persona quiere verlos.",
@@ -173,6 +174,41 @@ function envioDeFicha(ficha: any) {
   return { porPais, sinEnvio };
 }
 
+/* ─────────────────────────── Fotos de Retador (buscar por foto) ─────────────────────────── */
+
+/** Solo se descarga de la carpeta del vendedor en el almacén de Retador (ver `fotos.ts`). */
+const esImagen = (b: Uint8Array) =>
+  (b[0] === 0xff && b[1] === 0xd8) || (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) ||
+  (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50);
+
+/** Baja la primera candidata que exista, sea una imagen de verdad y quepa en el límite de AliExpress. Devuelve base64. */
+async function bajarFotoRetador(candidatas: string[]): Promise<string> {
+  let demasiadoGrande = false;
+  for (const url of candidatas) {
+    const control = new AbortController();
+    const t = setTimeout(() => control.abort(), 10_000);
+    try {
+      const r = await fetch(url, { signal: control.signal, redirect: "error" });
+      if (!r.ok) continue;
+      const largo = Number(r.headers.get("content-length") ?? 0);
+      if (largo > MAX_FOTO_BYTES) { demasiadoGrande = true; continue; }
+      const bytes = new Uint8Array(await r.arrayBuffer());
+      if (bytes.length > MAX_FOTO_BYTES) { demasiadoGrande = true; continue; }
+      if (bytes.length < 1000 || !esImagen(bytes)) continue;
+      let bin = "";
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      return btoa(bin);
+    } catch {
+      /* se prueba la siguiente */
+    } finally {
+      clearTimeout(t);
+    }
+  }
+  throw new ErrorHerramienta(demasiadoGrande
+    ? "Esa foto pesa demasiado para buscar con ella (AliExpress admite hasta 100 KB). Pásame su miniatura o recórtala y vuelve a subirla."
+    : "No encuentro esa foto en Retador. Sube la foto con la tarjeta de fotos (o pásame su «ref» f:… o su miniatura) y repite la búsqueda.");
+}
+
 const resultado = (datos: Record<string, unknown>, camposExternos: string[] = []) => {
   const conMarca = camposExternos.length ? { ...datos, campos_externos: camposExternos } : datos;
   return { content: [{ type: "text", text: JSON.stringify(conMarca) }], structuredContent: conMarca };
@@ -186,7 +222,7 @@ type Herramienta = {
   description: string;
   inputSchema: Record<string, unknown>;
   annotations: Record<string, boolean | string>;
-  ejecutar: (args: any, uid: string) => Promise<ReturnType<typeof resultado>>;
+  ejecutar: (args: any, uid: string, ctx: { vendedorId: string }) => Promise<ReturnType<typeof resultado>>;
 };
 
 const ID_PRODUCTO = { type: "string", description: "Identificador del producto en el catálogo de DropshipPilot (producto_id)." };
@@ -238,6 +274,35 @@ const HERRAMIENTAS: Herramienta[] = [
         nota_popularidad: proveedor === "CJ_DROPSHIPPING" ? "En CJ la popularidad es cuántas tiendas lo han añadido (CJ no informa ventas)." : "En AliExpress la popularidad son unidades vendidas.",
         resultados,
       }, ["resultados[].titulo"]);
+    },
+  },
+  {
+    name: "buscar_por_foto",
+    title: "Buscar en AliExpress por una foto",
+    description: "Busca en AliExpress productos PARECIDOS a una foto que la persona te pase en el chat (solo AliExpress: CJ no lo ofrece). Primero sube la foto a Retador con su herramienta de fotos (retador_elegir_fotos en Claude, retador_recibir_fotos en ChatGPT o retador_importar_fotos_url con un enlace) y pásame su «ref» (f:…) o su «miniatura». Nunca escribas la imagen en base64. Gasta 1 búsqueda del plan (la misma foto en 24 h no gasta). Devuelve hasta 10 productos, el más parecido primero, con enlace, popularidad, valoración y si ya está en el catálogo. SIN coste: el precio que da AliExpress con una foto es de oferta y no es el real; el coste real sale al añadirlo (anadir_al_catalogo con su enlace).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        foto: { type: "string", minLength: 3, maxLength: 600, description: "La «ref» de la foto en Retador (f:…) o su «miniatura» (dirección https del almacén de fotos de Retador)." },
+      },
+      required: ["foto"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true },
+    async ejecutar(a, uid, ctx) {
+      const candidatas = direccionesFoto(String(a.foto ?? ""), ctx.vendedorId);
+      if (!candidatas) throw new ErrorHerramienta("Esa foto no es de tu cuenta de Retador. Súbela primero con la herramienta de fotos de Retador y pásame su «ref» (f:…) o su miniatura.");
+      const imagen = await bajarFotoRetador(candidatas);
+      const d = await puerta("acciones-usuario", { accion: "buscar_proveedor_foto", imagen }, uid);
+      const resultados = (Array.isArray(d.resultados) ? d.resultados : []).map((r: any) => ({
+        titulo: r.titulo, popularidad: r.popularidad ?? null, valoracion: r.valoracion ?? null, categoria: r.categoria ?? null,
+        enlace: r.url, ya_en_catalogo: r.itemId ? { producto_id: r.itemId } : null,
+      }));
+      return resultado({
+        proveedor: "AliExpress", buscado: "foto", total: d.total ?? null, gastado: d.gastado ?? 0, desde_memoria: Boolean(d.desdeCache),
+        nota: "Ordenados del más parecido al menos. Sin coste a propósito: el precio de la búsqueda por foto es de oferta. Para ver coste, variantes y envío reales, añade el que guste con anadir_al_catalogo y luego preparar_publicacion.",
+        resultados,
+      }, ["resultados[].titulo", "resultados[].categoria"]);
     },
   },
   {
@@ -592,7 +657,7 @@ async function planDe(productoId: unknown, uid: string) {
 
 /* ─────────────────────────── Entrada (JSON-RPC) ─────────────────────────── */
 
-async function atender(m: any, uid: string | null): Promise<unknown | null> {
+async function atender(m: any, uid: string | null, vendedorId = ""): Promise<unknown | null> {
   const id = m?.id;
   const metodo = String(m?.method ?? "");
   if (id === undefined || id === null) return null; // notificación: no lleva respuesta
@@ -612,7 +677,7 @@ async function atender(m: any, uid: string | null): Promise<unknown | null> {
     if (!h) return rpcError(id, -32602, `Herramienta desconocida: ${m?.params?.name}`);
     if (!uid) return rpcOk(id, { content: [{ type: "text", text: "Para usar DropshipPilot desde Retador hace falta tenerlo vinculado: en Retador, conecta DropshipPilot y vuelve a pedirlo." }], isError: true });
     try {
-      return rpcOk(id, await h.ejecutar(m?.params?.arguments ?? {}, uid));
+      return rpcOk(id, await h.ejecutar(m?.params?.arguments ?? {}, uid, { vendedorId }));
     } catch (e) {
       const texto = e instanceof ErrorHerramienta ? e.message : "Ocurrió un error inesperado. Inténtalo de nuevo en un momento.";
       if (!(e instanceof ErrorHerramienta)) console.error("mcp", h.name, (e as Error)?.message);
@@ -643,6 +708,6 @@ Deno.serve(async (req) => {
   if (Array.isArray(cuerpo)) return json(rpcError(null, -32600, "Manda una petición cada vez (sin lotes)."), 400);
   // El vendedor de Retador va dentro de lo firmado; sin vendedor solo valen initialize, ping y tools/list
   const uid = cuerpo?.vendedor_id ? await usuarioDeVendedor(cuerpo.vendedor_id) : null;
-  const r = await atender(cuerpo, uid);
+  const r = await atender(cuerpo, uid, String(cuerpo?.vendedor_id ?? ""));
   return r ? json(r) : new Response(null, { status: 202, headers: CORS });
 });
