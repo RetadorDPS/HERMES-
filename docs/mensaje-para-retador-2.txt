@@ -21,6 +21,9 @@ Hoy al cobrar usáis un solo método (AliExpress el más barato; CJ el más bara
 - Lo que ve el comprador en esos países: «Envío gratis». NUNCA «Envío incluido en el precio» ni nada parecido: Daniel no lo quiere, da mala impresión. Cámbialo en tarjetas, ficha, carrito, pago, pedido, correos y notificaciones.
 - Si el comprador elige un método más rápido que el gratis, paga solo la DIFERENCIA exacta entre los dos.
 - Si al cobrar el envío real ya no cabe en el precio (envio_incluido_cubre da false), no enseñes «Envío gratis» en esa variante y país desde la ficha: que el comprador no vea «gratis» en la tarjeta y luego un envío al pagar. Avisa al vendedor como ya hacéis.
+- DropshipPilot mantiene ese precio al día solo: renueva el envío exacto de esas variantes y, si sube o baja, os manda el precio nuevo al céntimo (también con el precio automático encendido: la regla mueve el precio del producto y se le vuelve a sumar el envío). Así el comprador nunca paga de más y nadie pierde.
+- VARIAS UNIDADES: el precio lleva el envío de UNA unidad. Si el comprador pide varias y el envío real de todas juntas cuesta menos que la suma, descuenta esa diferencia en el total (que no pague envío de más); si cuesta más, vuestra comprobación envio_incluido_cubre ya protege.
+- VARIOS PAÍSES: hoy el precio es uno para todos, así que lleva el envío del país más caro de los marcados y en los más baratos el comprador paga algo de más. Propuesta para que sea exacto en todos: aceptad en envio_incluido un precio por país (precio_por_pais: { "US": 39.16, "ES": 31.20 }) y cobrad a cada comprador el de su país. DropshipPilot lo calculará en cuanto lo anunciéis (capacidades.precio_por_pais).
 
 4) MÁS RUTAS A CUBA (Daniel va a añadir más centros, no solo Phoenix: también en España y otros sitios de EE. UU.)
 Prepáralo ya para que no haya que rehacerlo:
@@ -32,7 +35,7 @@ Prepáralo ya para que no haya que rehacerlo:
 cj-buyer-freight-quote usa START_COUNTRY = 'CN'. Si el stock de una variante está solo en un almacén de EE. UU. o de Europa, el precio y el plazo no son los reales. Cotiza desde el almacén que tiene el stock de ESA variante (va en "origen" de cada método y lo tenéis en el inventario de CJ). Dime cuántos productos publicados de CJ tienen stock fuera de China.
 
 6) CAMBIO DE BASE DE DATOS
-Daniel va a conectar este chat a la base de datos de Retador para seguir aquí. Del lado de DropshipPilot todo queda desplegado y documentado (v95). Antes de cambiar nada en vuestras funciones de envío, comprueba que CJ y AliExpress siguen funcionando igual que antes (son independientes).
+Daniel va a conectar este chat a la base de datos de Retador para seguir aquí. Del lado de DropshipPilot todo queda desplegado y documentado (v96). Antes de cambiar nada en vuestras funciones de envío, comprueba que CJ y AliExpress siguen funcionando igual que antes (son independientes).
 
 7) PENDIENTES DE ANTES (si te da tiempo, sin prisa)
 - Botón «DropshipPilot» en el menú del vendedor de Retador que abra la app ya con la sesión iniciada (enlace firmado de un solo uso), en la misma pestaña y no dentro de un marco.

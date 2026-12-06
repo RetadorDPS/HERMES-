@@ -368,3 +368,16 @@ Reglas:
    devuelve el precio del producto. Con el envío sumado, el precio automático queda apagado (lo quitaría).
 5. **Al comprador**: «Envío gratis» (nunca «incluido en el precio»). Si elige un método más rápido que el predeterminado, paga solo
    la DIFERENCIA exacta.
+
+## Ampliación v96 (06/12/2026) — precio automático y envío gratis juntos, publicar en un paso
+
+- El precio automático YA NO se apaga con el envío gratis sumado. En la sincronización (`retador-sync.ts`, `envioSumado`) la regla y
+  el mínimo miran el PRECIO DEL PRODUCTO (`rawPayload.retador.precioProducto`) y después se vuelve a sumar el envío EXACTO de hoy
+  (`precioConEnvioSumado`). Si solo cambió el envío (sube o baja), el precio se ajusta al momento y al céntimo. Pruebas en
+  `tests/envio/sumado-sync.test.ts`.
+- `monitor-proveedor` v5 renueva el envío exacto de las variantes publicadas con envío gratis (`envio_variantes`), también en los
+  productos que no se venden (hay dinero en juego).
+- Publicar en UN paso: si a una variante elegida le falta su envío exacto (EE. UU. y los países con envío gratis), `retador-tienda`
+  lo cotiza por `acciones-usuario` (cupo del plan del vendedor) y sigue; si el proveedor no envía, lo dice y no publica esa variante.
+- Al editar un producto con envío sumado, el precio que se escribe es el del PRODUCTO y se le suma el envío exacto.
+- Pendiente de Retador: descontar al comprador lo que sobre del envío con varias unidades y aceptar un precio por país.
