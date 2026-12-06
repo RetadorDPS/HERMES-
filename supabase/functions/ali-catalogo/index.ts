@@ -119,6 +119,16 @@ function variantesDeAli(skus: any[], paquete: any) {
     const nombre = propiedades.map((p: any) => p.property_value_definition_name ?? p.sku_property_value).filter(Boolean).join(" · ") || String(s.sku_attr ?? `Variante ${i + 1}`);
     const imagenSku = propiedades.map((p: any) => p.sku_image).find(Boolean) ?? null;
     const stock = numeroONulo(s.sku_available_stock ?? s.sku_available_quantity);
+    // Límite REAL de unidades por pedido que pone AliExpress a esta variante (oferta): con `create_order_fail` el pedido FALLA si se
+    // piden más. Sin el campo, AliExpress no pone tope de oferta (manda el stock). Nunca se inventa un 1.
+    const limite = numeroONulo(s.buy_amount_limit_set_by_promotion);
+    const limiteCompra = limite !== null && limite >= 1 && String(s.limit_strategy ?? "") === "create_order_fail" ? Math.floor(limite) : null;
+    // Precio por volumen que anuncia AliExpress (por unidad, desde N unidades). Se guarda tal cual; NO se usa como coste hasta
+    // comprobarlo en una compra real (el coste que se usa es el de una unidad, el más alto: nunca se promete un margen que no existe).
+    const tramos = lista(s.wholesale_price_tiers?.wholesale_price ?? s.wholesale_price_tiers)
+      .map((t: any) => ({ desde: numeroONulo(t?.min_quantity), precio: numeroONulo(t?.wholesale_price) }))
+      .filter((t: any) => t.desde !== null && t.desde >= 2 && t.precio !== null && t.precio > 0)
+      .sort((a: any, b: any) => a.desde - b.desde);
     return {
       vid: s.sku_id ? String(s.sku_id) : null,
       nombre,
@@ -134,6 +144,8 @@ function variantesDeAli(skus: any[], paquete: any) {
       altoMm: cm(paquete?.package_height),
       imagen: imagenSku,
       stock: stock !== null ? [{ pais: null, total: stock, cj: null, fabrica: null }] : [],
+      limiteCompra,
+      ...(tramos.length ? { preciosVolumen: tramos } : {}),
     };
   });
 }
@@ -931,11 +943,22 @@ Deno.serve(async (req) => {
     const pedidas: string[] = [...new Set<string>((Array.isArray(cuerpo?.vids) ? cuerpo.vids : []).map((v: unknown) => String(v)))].slice(0, 40);
     const paises: string[] = [...new Set<string>((Array.isArray(cuerpo?.paises) ? cuerpo.paises : []).map((p: unknown) => String(p).toUpperCase().slice(0, 2)))].filter((p) => /^[A-Z]{2}$/.test(p) && p !== "CU").slice(0, 12);
     if (!id || !pedidas.length || !paises.length) return responder({ ok: false, error: "Indica el artículo, las variantes y los países", ...diagnostico });
+    // v97: cantidad de unidades (1 = la cotización de siempre). Con más de 1 se guarda aparte, en `envio.porCantidad[vid][N]`, y es la
+    // cotización EXACTA del proveedor para esas N unidades juntas (el envío de varias no es N veces el de una).
+    const cantidad = Math.max(1, Math.min(Math.floor(Number(cuerpo?.cantidad ?? 1)) || 1, 99));
     const { data: det } = await servicio.from("CatalogItemDetail").select("ficha,raw").eq("itemId", id).maybeSingle();
     const { data: item } = await servicio.from("CatalogItem").select("externalId").eq("id", id).maybeSingle();
     if (!det || !item || !Array.isArray((det.ficha as any)?.variantes)) return responder({ ok: false, error: "Primero hay que completar la ficha de este artículo", ...diagnostico });
     const ficha: any = det.ficha;
-    ficha.envio = { ...(ficha.envio ?? {}), porOrigen: { ...(ficha.envio?.porOrigen ?? {}) }, porVariante: { ...(ficha.envio?.porVariante ?? {}) } };
+    ficha.envio = { ...(ficha.envio ?? {}), porOrigen: { ...(ficha.envio?.porOrigen ?? {}) }, porVariante: { ...(ficha.envio?.porVariante ?? {}) }, porCantidad: { ...(ficha.envio?.porCantidad ?? {}) } };
+    /** Dónde se guarda la cotización de esta variante (la de 1 unidad o la de N). */
+    const almacenDe = (vid: string): Record<string, any> => {
+      if (cantidad === 1) return (ficha.envio.porVariante[vid] = { ...(ficha.envio.porVariante[vid] ?? {}) });
+      const porN = (ficha.envio.porCantidad[vid] = { ...(ficha.envio.porCantidad[vid] ?? {}) });
+      return (porN[String(cantidad)] = { ...(porN[String(cantidad)] ?? {}) });
+    };
+    const frescaN = (vid: string, origen: string | null, pais: string) =>
+      Object.entries<any>(ficha.envio.porCantidad?.[vid]?.[String(cantidad)] ?? {}).some(([o, m]) => (origen === null || o === origen) && m?.[pais] && Date.now() - Date.parse(m[pais].actualizado) < 24 * 3_600_000);
     const crudo: Record<string, any> = { ...(((det.raw as any)?.envioVariantes) ?? {}) };
     const fresca = (c: { actualizado: string | null }) => c.actualizado !== null && Date.now() - Date.parse(c.actualizado) < 24 * 3_600_000;
     const avisos: string[] = [];
@@ -946,16 +969,16 @@ Deno.serve(async (req) => {
       const v = varianteDe(ficha, idVar);
       if (!v?.vid) { avisos.push(`La variante ${idVar} no está en la ficha`); continue; }
       for (const pais of paises) {
-        if ((envioExactoDeVariante(ficha, v)[pais] ?? []).some(fresca)) continue; // ya tiene su envío exacto (o el de una gemela)
+        if (cantidad === 1 ? (envioExactoDeVariante(ficha, v)[pais] ?? []).some(fresca) : frescaN(String(v.vid), null, pais)) continue; // ya cotizado
         if (hechas >= MAX_COTIZACIONES) { avisos.push(`Se alcanzó el máximo de ${MAX_COTIZACIONES} cotizaciones por vez: vuelve a pedirlo para seguir`); break; }
         const r = await ali("aliexpress.ds.freight.query", {
-          queryDeliveryReq: JSON.stringify({ productId: String(item.externalId), quantity: "1", shipToCountry: pais, selectedSkuId: String(v.vid), language: "es_ES", currency: MONEDA, locale: "es_ES" }),
+          queryDeliveryReq: JSON.stringify({ productId: String(item.externalId), quantity: String(cantidad), shipToCountry: pais, selectedSkuId: String(v.vid), language: "es_ES", currency: MONEDA, locale: "es_ES" }),
         });
         hechas += 1;
         if (!r.ok && /^RED$|call.?limit|frequency|too many|timeout|abort|expire/i.test(`${r.codigo ?? ""} ${r.mensaje}`)) { transitorios += 1; continue; }
         const opciones = r.ok ? opcionesEnvioAli(r.datos) : [];
-        crudo[`${v.vid}:${pais}`] = r.ok ? r.datos : { error: r.mensaje };
-        const porVid = (ficha.envio.porVariante[String(v.vid)] = { ...(ficha.envio.porVariante[String(v.vid)] ?? {}) });
+        crudo[`${v.vid}:${pais}:${cantidad}`] = r.ok ? r.datos : { error: r.mensaje };
+        const porVid = almacenDe(String(v.vid));
         for (const o of Object.keys(porVid)) if (porVid[o]?.[pais]) porVid[o] = { ...porVid[o], [pais]: undefined };
         if (!opciones.length) { sinEnvio.push(`${v.nombre ?? v.vid} → ${pais}`); porVid.XX = { ...(porVid.XX ?? {}), [pais]: { actualizado: ahoraIso(), opciones: [], error: r.ok ? "AliExpress no ofrece envío de esta variante a ese país" : r.mensaje } }; continue; }
         const grupos = new Map<string, any[]>();

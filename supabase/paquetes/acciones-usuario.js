@@ -29,12 +29,16 @@ function problemasBusqueda(r) {
   if (!Array.isArray(x.resultados)) return ["resultados no es una lista"];
   const p = [];
   x.resultados.forEach((res, i) => problemasResultado(res).forEach((m) => p.push(`resultado ${i}: ${m}`)));
-  const ids = x.resultados.map((r2) => String(r2?.externalId));
+  const ids = x.resultados.map((r3) => String(r3?.externalId));
   if (new Set(ids).size !== ids.length) p.push("externalId repetido en la misma página");
   return p;
 }
 
 // supabase/functions/_compartido/retador-stock.ts
+function precioDeOpcion(o) {
+  if (typeof o?.precio === "number" && Number.isFinite(o.precio)) return o.precio;
+  return o?.gratis === true ? 0 : null;
+}
 var entero = (n) => typeof n === "number" && Number.isFinite(n);
 function stockPorOrigen(variante, proveedor) {
   const filas = Array.isArray(variante?.stock) ? variante.stock : [];
@@ -58,6 +62,61 @@ function stockPorOrigen(variante, proveedor) {
 }
 
 // supabase/functions/_compartido/opciones-envio.ts
+var VENTAJA_MINIMA_DIAS = 1;
+var MAX_OPCIONES = 3;
+var redondear = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
+function plazo(o) {
+  const a = Number(o?.diasMin);
+  const b = Number(o?.diasMax);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+  const min = Math.floor(a);
+  const max = Math.ceil(b);
+  if (min < 0 || max < 1 || max < min || min > 120 || max > 150) return null;
+  return [min, max];
+}
+var mediaDias = (min, max) => (min + max) / 2;
+function codigoDeOpcion(o, proveedor) {
+  if (typeof o?.codigo === "string" && o.codigo.trim()) return o.codigo.trim();
+  if (proveedor === "cj" && typeof o?.nombre === "string" && o.nombre.trim()) return o.nombre.trim();
+  return null;
+}
+function opcionesQueCompensan(opciones, proveedor = null) {
+  const candidatas = [];
+  for (const o of Array.isArray(opciones) ? opciones : []) {
+    const precio = precioDeOpcion(o);
+    const dias = plazo(o);
+    if (precio === null || precio < 0 || !dias) continue;
+    candidatas.push({
+      codigo: codigoDeOpcion(o, proveedor),
+      nombre: String(o?.nombre ?? "").trim() || "Envío",
+      precio_usd: redondear(precio),
+      gratis: precio === 0,
+      dias_min: dias[0],
+      dias_max: dias[1],
+      seguimiento: typeof o?.seguimiento === "boolean" ? o.seguimiento : null,
+      origen: typeof o?.origen === "string" ? o.origen : null,
+      media: mediaDias(dias[0], dias[1])
+    });
+  }
+  candidatas.sort((a, b) => a.precio_usd - b.precio_usd || a.media - b.media || a.dias_max - b.dias_max);
+  const frente = [];
+  let mejorMedia = Infinity;
+  for (const c of candidatas) {
+    if (!frente.length || c.media <= mejorMedia - VENTAJA_MINIMA_DIAS) {
+      frente.push(c);
+      mejorMedia = Math.min(mejorMedia, c.media);
+    }
+  }
+  if (!frente.length) return [];
+  const elegidas = frente.length <= MAX_OPCIONES ? frente : [frente[0], frente[1], frente[frente.length - 1]];
+  const n = elegidas.length;
+  return elegidas.map(({ media: _m, ...c }, i) => ({
+    ...c,
+    etiqueta: i === 0 ? "Envío estándar" : i === n - 1 && n >= 3 ? "Envío exprés" : "Envío rápido",
+    predeterminada: i === 0,
+    mas_rapida: i === n - 1
+  }));
+}
 function grupoEnvio(v) {
   const n = (x) => typeof x === "number" && Number.isFinite(x) && x > 0 ? String(Math.round(x * 100) / 100) : null;
   const peso = n(v?.pesoGramos);
@@ -103,6 +162,83 @@ function envioExactoDeVariante(ficha, variante, origenes = null) {
     }
   }
   return salida;
+}
+
+// supabase/functions/_compartido/cantidades.ts
+var MAX_CANTIDAD = 99;
+var r2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
+function existenciasDe(v, proveedor) {
+  return stockPorOrigen(v, proveedor).total;
+}
+function envioCantidad(ficha, variante, cantidad, pais) {
+  if (cantidad === 1) {
+    const exacto = envioExactoDeVariante(ficha, variante)[pais] ?? [];
+    if (!exacto.length) return null;
+    return { opciones: exacto.flatMap((c) => c.opciones), actualizado: exacto.map((c) => c.actualizado).filter(Boolean).sort().pop() ?? null };
+  }
+  for (const [vid, porN] of Object.entries(ficha?.envio?.porCantidad ?? {})) {
+    if (!cotizacionValePara(ficha, vid, variante)) continue;
+    const porOrigen = porN?.[String(cantidad)] ?? {};
+    const opciones = [];
+    let actualizado = null;
+    for (const [origen, destinos] of Object.entries(porOrigen)) {
+      const q = destinos?.[pais];
+      if (!q || q.error || !Array.isArray(q.opciones)) continue;
+      opciones.push(...q.opciones.map((o) => ({ ...o, origen: o?.origen ?? origen })));
+      if (!actualizado || String(q.actualizado) > actualizado) actualizado = q.actualizado ?? null;
+    }
+    if (opciones.length) return { opciones, actualizado };
+  }
+  return null;
+}
+function calcularCantidad(ficha, idVariante, cantidadPedida, pais, proveedor) {
+  const v = varianteDe(ficha, idVariante);
+  const cantidad = Math.max(1, Math.min(Math.floor(Number(cantidadPedida)) || 1, MAX_CANTIDAD));
+  const base = {
+    cantidad,
+    variante: { vid: v?.vid ?? null, sku: v?.sku ?? null, nombre: String(v?.nombreCompleto ?? v?.nombre ?? "") },
+    maximo: null,
+    limiteProveedor: null,
+    existencias: null,
+    sePuede: false,
+    motivo: null,
+    costeUnidadUsd: null,
+    costeProductoUsd: null,
+    precioVolumenAnunciado: null,
+    envio: null,
+    totalUsd: null
+  };
+  if (!v) return { ...base, motivo: "Esa variante no está en la ficha." };
+  const limite = typeof v.limiteCompra === "number" && v.limiteCompra >= 1 ? v.limiteCompra : null;
+  const existencias = existenciasDe(v, proveedor);
+  const topes = [limite, existencias].filter((x) => typeof x === "number");
+  const maximo = topes.length ? Math.min(...topes) : null;
+  const precio = typeof v.precio === "number" && v.precio > 0 ? v.precio : null;
+  const tramo = Array.isArray(v.preciosVolumen) ? [...v.preciosVolumen].filter((t) => cantidad >= t.desde).sort((a, b) => b.desde - a.desde)[0] ?? null : null;
+  const envio = envioCantidad(ficha, v, cantidad, pais);
+  const metodos = envio ? opcionesQueCompensan(envio.opciones, proveedor) : [];
+  const costeProducto = precio !== null ? r2(precio * cantidad) : null;
+  let motivo = null;
+  if (precio === null) motivo = "El proveedor no informa el precio de esta variante.";
+  else if (existencias === 0) motivo = "El proveedor no tiene existencias de esta variante.";
+  else if (limite !== null && cantidad > limite) motivo = `El proveedor solo permite ${limite} ${limite === 1 ? "unidad" : "unidades"} de esta variante por pedido (si se piden más, rechaza el pedido).`;
+  else if (existencias !== null && cantidad > existencias) motivo = `El proveedor solo tiene ${existencias} ${existencias === 1 ? "unidad" : "unidades"} de esta variante.`;
+  else if (!envio) motivo = null;
+  else if (!metodos.length) motivo = "El proveedor no envía esa cantidad a ese país.";
+  const sePuede = motivo === null && Boolean(envio) && metodos.length > 0;
+  return {
+    ...base,
+    maximo,
+    limiteProveedor: limite,
+    existencias,
+    sePuede,
+    motivo,
+    costeUnidadUsd: precio,
+    costeProductoUsd: costeProducto,
+    precioVolumenAnunciado: tramo ? { desde: tramo.desde, precio: tramo.precio } : null,
+    envio: envio ? { pais, metodos, cotizadoEn: envio.actualizado } : null,
+    totalUsd: costeProducto !== null && metodos.length ? r2(costeProducto + metodos[0].precio_usd) : null
+  };
 }
 
 // supabase/functions/acciones-usuario/index.ts
@@ -328,6 +464,52 @@ Deno.serve(async (req) => {
     } finally {
       await servicio.rpc("soltar_turno_proveedor", { p_proveedor: proveedor });
     }
+  }
+  if (accion === "calcular_cantidad") {
+    const itemIdC = String(cuerpo?.itemId ?? "");
+    const { data: itemC } = await servicio.from("CatalogItem").select("id,provider").eq("id", itemIdC).maybeSingle();
+    if (!itemC) return responder({ ok: false, codigo: "producto_no_encontrado", error: "Ese producto ya no está en el catálogo" });
+    const provC = itemC.provider === "CJ_DROPSHIPPING" ? "cj" : "aliexpress";
+    const cantidad2 = Math.floor(Number(cuerpo?.cantidad));
+    if (!Number.isFinite(cantidad2) || cantidad2 < 1 || cantidad2 > MAX_CANTIDAD) return responder({ ok: false, codigo: "datos_invalidos", error: `Indica una cantidad entre 1 y ${MAX_CANTIDAD}` });
+    const paisPedido = String(cuerpo?.pais ?? "US").toUpperCase().slice(0, 2);
+    const paisC = paisPedido === "CU" ? "US" : paisPedido;
+    if (!/^[A-Z]{2}$/.test(paisC)) return responder({ ok: false, codigo: "datos_invalidos", error: "Indica el país (código de 2 letras)" });
+    const leerFicha = async () => (await servicio.from("CatalogItemDetail").select("ficha").eq("itemId", itemIdC).maybeSingle()).data?.ficha ?? null;
+    let fichaC = await leerFicha();
+    if (!Array.isArray(fichaC?.variantes) || !fichaC.variantes.length) return responder({ ok: false, codigo: "ficha_incompleta", error: "Primero hay que completar la ficha de este producto." });
+    let calc = calcularCantidad(fichaC, cuerpo?.variante, cantidad2, paisC, provC);
+    if (!calc.variante.vid) return responder({ ok: false, codigo: "datos_invalidos", error: calc.motivo ?? "Esa variante no está en la ficha." });
+    const fresco = (() => {
+      const e = envioCantidad(fichaC, fichaC.variantes.find((x) => String(x?.vid) === calc.variante.vid), cantidad2, paisC);
+      return Boolean(e && e.actualizado && Date.now() - Date.parse(e.actualizado) < 24 * 36e5);
+    })();
+    let gastado = 0;
+    if (!calc.motivo && !fresco) {
+      const turnoC = await servicio.rpc("tomar_turno_proveedor", { p_proveedor: itemC.provider, p_segundos: TURNO_SEGUNDOS });
+      if (turnoC.error || turnoC.data !== true) return responder({ ok: false, codigo: "ocupado", error: "Hay otra consulta al proveedor en curso. Espera unos segundos y vuelve a intentarlo (no se ha gastado nada de tu cupo)." });
+      try {
+        if (!sinLimite) {
+          const c = await servicio.rpc("consumir_cuota", { p_user: uid, p_tipo: "COTIZACION_ENVIO", p_cantidad: 1 });
+          if (c.error) return responder({ ok: false, codigo: "cuota", error: "No se pudo comprobar tu límite. Inténtalo de nuevo en un momento." });
+          if (!c.data?.permitido) return responder({ ok: false, codigo: "cuota", error: mensajeDeCuota("COTIZACION_ENVIO", c.data), cuota: c.data });
+          gastado = 1;
+        }
+        const r = await llamarProveedor(itemC.provider, { accion: "envio_variantes", id: itemIdC, vids: [calc.variante.vid], paises: [paisC], cantidad: cantidad2 });
+        const llamadasReales = Number(r?.llamadasACj ?? r?.llamadasAAliExpress ?? 0);
+        if (llamadasReales > 0) await servicio.rpc("sumar_llamadas_proveedor", { p_proveedor: itemC.provider, p_llamadas: llamadasReales, p_rechazos: 0 });
+        fichaC = await leerFicha();
+        calc = calcularCantidad(fichaC, calc.variante.vid, cantidad2, paisC, provC);
+        if ((!r?.ok || !calc.envio) && gastado) {
+          await servicio.rpc("devolver_cuota", { p_user: uid, p_tipo: "COTIZACION_ENVIO", p_cantidad: 1 });
+          gastado = 0;
+          if (!r?.ok) return responder({ ...respuestaPublica(r, esAdmin), ok: false, gastado: 0, devuelto: true });
+        }
+      } finally {
+        await servicio.rpc("soltar_turno_proveedor", { p_proveedor: itemC.provider });
+      }
+    }
+    return responder({ ok: true, gastado, paisPedido, ...calc });
   }
   if (accion === "cotizar_envio_variantes") {
     const itemIdV = String(cuerpo?.itemId ?? "");

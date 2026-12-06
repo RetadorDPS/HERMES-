@@ -209,6 +209,9 @@ function variantesDeAli(skus, paquete) {
     const nombre = propiedades.map((p) => p.property_value_definition_name ?? p.sku_property_value).filter(Boolean).join(" · ") || String(s.sku_attr ?? `Variante ${i + 1}`);
     const imagenSku = propiedades.map((p) => p.sku_image).find(Boolean) ?? null;
     const stock = numeroONulo(s.sku_available_stock ?? s.sku_available_quantity);
+    const limite = numeroONulo(s.buy_amount_limit_set_by_promotion);
+    const limiteCompra = limite !== null && limite >= 1 && String(s.limit_strategy ?? "") === "create_order_fail" ? Math.floor(limite) : null;
+    const tramos = lista(s.wholesale_price_tiers?.wholesale_price ?? s.wholesale_price_tiers).map((t) => ({ desde: numeroONulo(t?.min_quantity), precio: numeroONulo(t?.wholesale_price) })).filter((t) => t.desde !== null && t.desde >= 2 && t.precio !== null && t.precio > 0).sort((a, b) => a.desde - b.desde);
     return {
       vid: s.sku_id ? String(s.sku_id) : null,
       nombre,
@@ -223,7 +226,9 @@ function variantesDeAli(skus, paquete) {
       anchoMm: cm(paquete?.package_width),
       altoMm: cm(paquete?.package_height),
       imagen: imagenSku,
-      stock: stock !== null ? [{ pais: null, total: stock, cj: null, fabrica: null }] : []
+      stock: stock !== null ? [{ pais: null, total: stock, cj: null, fabrica: null }] : [],
+      limiteCompra,
+      ...tramos.length ? { preciosVolumen: tramos } : {}
     };
   });
 }
@@ -927,11 +932,18 @@ Deno.serve(async (req) => {
     const pedidas = [...new Set((Array.isArray(cuerpo?.vids) ? cuerpo.vids : []).map((v) => String(v)))].slice(0, 40);
     const paises = [...new Set((Array.isArray(cuerpo?.paises) ? cuerpo.paises : []).map((p) => String(p).toUpperCase().slice(0, 2)))].filter((p) => /^[A-Z]{2}$/.test(p) && p !== "CU").slice(0, 12);
     if (!id || !pedidas.length || !paises.length) return responder({ ok: false, error: "Indica el artículo, las variantes y los países", ...diagnostico });
+    const cantidad = Math.max(1, Math.min(Math.floor(Number(cuerpo?.cantidad ?? 1)) || 1, 99));
     const { data: det } = await servicio.from("CatalogItemDetail").select("ficha,raw").eq("itemId", id).maybeSingle();
     const { data: item } = await servicio.from("CatalogItem").select("externalId").eq("id", id).maybeSingle();
     if (!det || !item || !Array.isArray(det.ficha?.variantes)) return responder({ ok: false, error: "Primero hay que completar la ficha de este artículo", ...diagnostico });
     const ficha = det.ficha;
-    ficha.envio = { ...ficha.envio ?? {}, porOrigen: { ...ficha.envio?.porOrigen ?? {} }, porVariante: { ...ficha.envio?.porVariante ?? {} } };
+    ficha.envio = { ...ficha.envio ?? {}, porOrigen: { ...ficha.envio?.porOrigen ?? {} }, porVariante: { ...ficha.envio?.porVariante ?? {} }, porCantidad: { ...ficha.envio?.porCantidad ?? {} } };
+    const almacenDe = (vid) => {
+      if (cantidad === 1) return ficha.envio.porVariante[vid] = { ...ficha.envio.porVariante[vid] ?? {} };
+      const porN = ficha.envio.porCantidad[vid] = { ...ficha.envio.porCantidad[vid] ?? {} };
+      return porN[String(cantidad)] = { ...porN[String(cantidad)] ?? {} };
+    };
+    const frescaN = (vid, origen, pais) => Object.entries(ficha.envio.porCantidad?.[vid]?.[String(cantidad)] ?? {}).some(([o, m]) => (origen === null || o === origen) && m?.[pais] && Date.now() - Date.parse(m[pais].actualizado) < 24 * 36e5);
     const crudo = { ...det.raw?.envioVariantes ?? {} };
     const fresca = (c) => c.actualizado !== null && Date.now() - Date.parse(c.actualizado) < 24 * 36e5;
     const avisos = [];
@@ -945,13 +957,13 @@ Deno.serve(async (req) => {
         continue;
       }
       for (const pais of paises) {
-        if ((envioExactoDeVariante(ficha, v)[pais] ?? []).some(fresca)) continue;
+        if (cantidad === 1 ? (envioExactoDeVariante(ficha, v)[pais] ?? []).some(fresca) : frescaN(String(v.vid), null, pais)) continue;
         if (hechas >= MAX_COTIZACIONES) {
           avisos.push(`Se alcanzó el máximo de ${MAX_COTIZACIONES} cotizaciones por vez: vuelve a pedirlo para seguir`);
           break;
         }
         const r = await ali("aliexpress.ds.freight.query", {
-          queryDeliveryReq: JSON.stringify({ productId: String(item.externalId), quantity: "1", shipToCountry: pais, selectedSkuId: String(v.vid), language: "es_ES", currency: MONEDA, locale: "es_ES" })
+          queryDeliveryReq: JSON.stringify({ productId: String(item.externalId), quantity: String(cantidad), shipToCountry: pais, selectedSkuId: String(v.vid), language: "es_ES", currency: MONEDA, locale: "es_ES" })
         });
         hechas += 1;
         if (!r.ok && /^RED$|call.?limit|frequency|too many|timeout|abort|expire/i.test(`${r.codigo ?? ""} ${r.mensaje}`)) {
@@ -959,8 +971,8 @@ Deno.serve(async (req) => {
           continue;
         }
         const opciones = r.ok ? opcionesEnvioAli(r.datos) : [];
-        crudo[`${v.vid}:${pais}`] = r.ok ? r.datos : { error: r.mensaje };
-        const porVid = ficha.envio.porVariante[String(v.vid)] = { ...ficha.envio.porVariante[String(v.vid)] ?? {} };
+        crudo[`${v.vid}:${pais}:${cantidad}`] = r.ok ? r.datos : { error: r.mensaje };
+        const porVid = almacenDe(String(v.vid));
         for (const o of Object.keys(porVid)) if (porVid[o]?.[pais]) porVid[o] = { ...porVid[o], [pais]: void 0 };
         if (!opciones.length) {
           sinEnvio.push(`${v.nombre ?? v.vid} → ${pais}`);

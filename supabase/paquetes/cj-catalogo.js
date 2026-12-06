@@ -856,10 +856,17 @@ Deno.serve(async (req) => {
     const pedidas = [...new Set((Array.isArray(cuerpo?.vids) ? cuerpo.vids : []).map((v) => String(v)))].slice(0, 40);
     const paises = [...new Set((Array.isArray(cuerpo?.paises) ? cuerpo.paises : []).map((p) => String(p).toUpperCase().slice(0, 2)))].filter((p) => /^[A-Z]{2}$/.test(p) && p !== "CU").slice(0, 12);
     if (!id || !pedidas.length || !paises.length) return responder({ ok: false, error: "Indica el artículo, las variantes y los países", ...diagnostico });
+    const cantidad = Math.max(1, Math.min(Math.floor(Number(cuerpo?.cantidad ?? 1)) || 1, 99));
     const { data: det } = await servicio.from("CatalogItemDetail").select("ficha,raw").eq("itemId", id).maybeSingle();
     if (!det || !Array.isArray(det.ficha?.variantes)) return responder({ ok: false, error: "Primero hay que completar la ficha de este artículo", ...diagnostico });
     const ficha = det.ficha;
-    ficha.envio = { ...ficha.envio ?? {}, porOrigen: { ...ficha.envio?.porOrigen ?? {} }, porVariante: { ...ficha.envio?.porVariante ?? {} } };
+    ficha.envio = { ...ficha.envio ?? {}, porOrigen: { ...ficha.envio?.porOrigen ?? {} }, porVariante: { ...ficha.envio?.porVariante ?? {} }, porCantidad: { ...ficha.envio?.porCantidad ?? {} } };
+    const almacenDe = (vid) => {
+      if (cantidad === 1) return ficha.envio.porVariante[vid] = { ...ficha.envio.porVariante[vid] ?? {} };
+      const porN = ficha.envio.porCantidad[vid] = { ...ficha.envio.porCantidad[vid] ?? {} };
+      return porN[String(cantidad)] = { ...porN[String(cantidad)] ?? {} };
+    };
+    const frescaN = (vid, origen, pais) => Object.entries(ficha.envio.porCantidad?.[vid]?.[String(cantidad)] ?? {}).some(([o, m]) => (origen === null || o === origen) && m?.[pais] && Date.now() - Date.parse(m[pais].actualizado) < 24 * 36e5);
     const crudo = { ...det.raw?.envioVariantes ?? {} };
     const fresca = (c) => c.actualizado !== null && Date.now() - Date.parse(c.actualizado) < FRESCURA_ENVIO_MS;
     const avisos = [];
@@ -879,20 +886,20 @@ Deno.serve(async (req) => {
       for (const pais of paises) {
         const yaExactas = envioExactoDeVariante(ficha, v, new Set(origenes))[pais] ?? [];
         for (const origen of origenes) {
-          if (yaExactas.some((c) => c.origen === origen && fresca(c))) continue;
+          if (cantidad === 1 ? yaExactas.some((c) => c.origen === origen && fresca(c)) : frescaN(String(v.vid), origen, pais)) continue;
           if (hechas >= MAX_COTIZACIONES) {
             if (!avisos.some((a) => a.startsWith("Se alcanzó"))) avisos.push(`Se alcanzó el máximo de ${MAX_COTIZACIONES} cotizaciones por vez: vuelve a pedirlo para seguir`);
             break;
           }
-          const rf = await cj("/logistic/freightCalculate", { metodo: "POST", cuerpo: { startCountryCode: origen, endCountryCode: pais, products: [{ quantity: 1, vid: String(v.vid) }] } });
+          const rf = await cj("/logistic/freightCalculate", { metodo: "POST", cuerpo: { startCountryCode: origen, endCountryCode: pais, products: [{ quantity: cantidad, vid: String(v.vid) }] } });
           hechas += 1;
-          crudo[`${v.vid}:${origen}:${pais}`] = rf.ok ? rf.datos : { error: rf.mensaje };
+          crudo[`${v.vid}:${origen}:${pais}:${cantidad}`] = rf.ok ? rf.datos : { error: rf.mensaje };
           const opciones = rf.ok ? (Array.isArray(rf.datos) ? rf.datos : [rf.datos]).filter(Boolean).map((o) => {
             const dias = rangoDias(o.logisticAging ?? o.aging ?? o.arrivalTime);
             const nombre = String(o.logisticName ?? o.name ?? "Envío CJ");
             return { nombre, codigo: o.logisticName ? String(o.logisticName) : null, precio: numeroONulo(o.logisticPrice ?? o.price ?? o.postage), diasMin: dias.min, diasMax: dias.max, textoDias: o.logisticAging ?? o.aging ?? o.arrivalTime ?? null };
           }) : [];
-          const porVid = ficha.envio.porVariante[String(v.vid)] = { ...ficha.envio.porVariante[String(v.vid)] ?? {} };
+          const porVid = almacenDe(String(v.vid));
           porVid[origen] = { ...porVid[origen] ?? {}, [pais]: { actualizado: ahoraIso(), opciones, ...rf.ok ? {} : { error: rf.mensaje } } };
           if (!opciones.length) sinEnvio.push(`${v.nombre ?? v.vid} desde ${origen} → ${pais}`);
         }

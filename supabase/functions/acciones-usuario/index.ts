@@ -6,6 +6,9 @@
  *   cotizar_envio  {itemId, paises?}         Cotiza el envío del producto a uno o varios países (hasta 12).
  *   cotizar_envio_variantes {itemId, variantes, paises}  Envío EXACTO de variantes concretas (v95): 1 de COTIZACION_ENVIO por cada
  *                                            variante distinta (las gemelas, mismo peso y medidas, cuentan como una) y país; lo ya exacto no gasta.
+ *   calcular_cantidad {itemId, variante, cantidad, pais}  Coste EXACTO de N unidades (v97): producto N × precio real, envío real de esas
+ *                                            N unidades juntas (1 de COTIZACION_ENVIO si hay que preguntarlo; lo cotizado en 24 h no gasta),
+ *                                            límite real por pedido y existencias. Si la cantidad no se puede, se dice SIN llamar al proveedor.
  *   buscar_proveedor {proveedor, palabra, pagina?, orden?}  Búsqueda en vivo en CJ o AliExpress: cada búsqueda nueva = 1 del cupo BUSQUEDA (solo la
  *                                            primera página; bajar para ver más, hasta la página 15, no gasta); repetida en 24 h no gasta.
  *   buscar_proveedor_foto {imagen}           Productos PARECIDOS a una foto (solo AliExpress: CJ no ofrece buscar por foto a las aplicaciones).
@@ -28,6 +31,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 import { problemasBusqueda } from "../_compartido/conector.ts";
 import { envioExactoDeVariante, grupoEnvio, varianteDe } from "../_compartido/opciones-envio.ts";
 import { stockPorOrigen } from "../_compartido/retador-stock.ts";
+import { calcularCantidad, envioCantidad, MAX_CANTIDAD } from "../_compartido/cantidades.ts";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -295,6 +299,56 @@ Deno.serve(async (req) => {
     } finally {
       await servicio.rpc("soltar_turno_proveedor", { p_proveedor: proveedor });
     }
+  }
+
+  /* ── Coste EXACTO de N unidades (v97): producto, envío real de esas N unidades juntas, límite y existencias ── */
+  if (accion === "calcular_cantidad") {
+    const itemIdC = String(cuerpo?.itemId ?? "");
+    const { data: itemC } = await servicio.from("CatalogItem").select("id,provider").eq("id", itemIdC).maybeSingle();
+    if (!itemC) return responder({ ok: false, codigo: "producto_no_encontrado", error: "Ese producto ya no está en el catálogo" });
+    const provC = itemC.provider === "CJ_DROPSHIPPING" ? "cj" : "aliexpress";
+    const cantidad = Math.floor(Number(cuerpo?.cantidad));
+    if (!Number.isFinite(cantidad) || cantidad < 1 || cantidad > MAX_CANTIDAD) return responder({ ok: false, codigo: "datos_invalidos", error: `Indica una cantidad entre 1 y ${MAX_CANTIDAD}` });
+    const paisPedido = String(cuerpo?.pais ?? "US").toUpperCase().slice(0, 2);
+    // Cuba pasa por EE. UU.: el tramo del proveedor es el de EE. UU. (el de EE. UU. → Cuba lo pone Retador por peso)
+    const paisC = paisPedido === "CU" ? "US" : paisPedido;
+    if (!/^[A-Z]{2}$/.test(paisC)) return responder({ ok: false, codigo: "datos_invalidos", error: "Indica el país (código de 2 letras)" });
+    const leerFicha = async () => ((await servicio.from("CatalogItemDetail").select("ficha").eq("itemId", itemIdC).maybeSingle()).data?.ficha as any) ?? null;
+    let fichaC = await leerFicha();
+    if (!Array.isArray(fichaC?.variantes) || !fichaC.variantes.length) return responder({ ok: false, codigo: "ficha_incompleta", error: "Primero hay que completar la ficha de este producto." });
+    let calc = calcularCantidad(fichaC, cuerpo?.variante, cantidad, paisC, provC);
+    if (!calc.variante.vid) return responder({ ok: false, codigo: "datos_invalidos", error: calc.motivo ?? "Esa variante no está en la ficha." });
+    // ¿Hay que preguntar el envío? Solo si la cantidad se puede y no hay cotización de esas N unidades de menos de 24 h
+    const fresco = (() => {
+      const e = envioCantidad(fichaC, fichaC.variantes.find((x: any) => String(x?.vid) === calc.variante.vid), cantidad, paisC);
+      return Boolean(e && e.actualizado && Date.now() - Date.parse(e.actualizado) < 24 * 3_600_000);
+    })();
+    let gastado = 0;
+    if (!calc.motivo && !fresco) {
+      const turnoC = await servicio.rpc("tomar_turno_proveedor", { p_proveedor: itemC.provider, p_segundos: TURNO_SEGUNDOS });
+      if (turnoC.error || turnoC.data !== true) return responder({ ok: false, codigo: "ocupado", error: "Hay otra consulta al proveedor en curso. Espera unos segundos y vuelve a intentarlo (no se ha gastado nada de tu cupo)." });
+      try {
+        if (!sinLimite) {
+          const c = await servicio.rpc("consumir_cuota", { p_user: uid, p_tipo: "COTIZACION_ENVIO", p_cantidad: 1 });
+          if (c.error) return responder({ ok: false, codigo: "cuota", error: "No se pudo comprobar tu límite. Inténtalo de nuevo en un momento." });
+          if (!(c.data as any)?.permitido) return responder({ ok: false, codigo: "cuota", error: mensajeDeCuota("COTIZACION_ENVIO", c.data), cuota: c.data });
+          gastado = 1;
+        }
+        const r: any = await llamarProveedor(itemC.provider, { accion: "envio_variantes", id: itemIdC, vids: [calc.variante.vid], paises: [paisC], cantidad });
+        const llamadasReales = Number(r?.llamadasACj ?? r?.llamadasAAliExpress ?? 0);
+        if (llamadasReales > 0) await servicio.rpc("sumar_llamadas_proveedor", { p_proveedor: itemC.provider, p_llamadas: llamadasReales, p_rechazos: 0 });
+        fichaC = await leerFicha();
+        calc = calcularCantidad(fichaC, calc.variante.vid, cantidad, paisC, provC);
+        if ((!r?.ok || !calc.envio) && gastado) {
+          await servicio.rpc("devolver_cuota", { p_user: uid, p_tipo: "COTIZACION_ENVIO", p_cantidad: 1 });
+          gastado = 0;
+          if (!r?.ok) return responder({ ...respuestaPublica(r, esAdmin), ok: false, gastado: 0, devuelto: true });
+        }
+      } finally {
+        await servicio.rpc("soltar_turno_proveedor", { p_proveedor: itemC.provider });
+      }
+    }
+    return responder({ ok: true, gastado, paisPedido, ...calc });
   }
 
   /* ── Envío EXACTO de variantes concretas (v95): el envío depende del peso y las medidas de cada variante; nunca se estima ── */
