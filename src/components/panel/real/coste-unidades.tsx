@@ -44,7 +44,7 @@ export function CosteUnidades({ itemId, variantes }: { itemId: string; variantes
       <h3 className="text-[13px] font-semibold">¿Cuánto cuesta comprar varias?</h3>
       <p className="text-[11.5px] text-muted-foreground">El coste exacto que cobra el proveedor: el producto por cada unidad y el envío de todas juntas (el proveedor lo cotiza para esa cantidad).</p>
       <div className="flex flex-wrap items-center gap-2">
-        <select value={vid} onChange={(e) => { setVid(e.target.value); setR(null); }} className="h-8 max-w-full min-w-0 flex-1 rounded-md border border-white/10 bg-background px-2" aria-label="Variante">
+        <select value={vid} onChange={(e) => { setVid(e.target.value); setR(null); }} className="h-8 w-full min-w-0 basis-full rounded-md border border-white/10 bg-background px-2" aria-label="Variante">
           {conId.map((x) => (
             <option key={String(x.vid ?? x.sku)} value={String(x.vid ?? x.sku)}>
               {String(x.nombre ?? x.sku)}
@@ -97,7 +97,7 @@ export function CosteUnidades({ itemId, variantes }: { itemId: string; variantes
               AliExpress anuncia {usd(r.precioVolumenAnunciado.precio)} por unidad desde {r.precioVolumenAnunciado.desde} unidades. No se descuenta hasta comprobarlo en una compra real.
             </p>
           )}
-          {r.maximo !== null && !r.motivo && <p className="text-[11px] text-muted-foreground">Como mucho {r.maximo} por pedido{r.limiteProveedor !== null ? ' (límite del proveedor)' : ' (existencias)'}.</p>}
+          {r.maximo !== null && !r.motivo && r.limiteProveedor === null && <p className="text-[11px] text-muted-foreground">Como mucho {r.maximo} por pedido (las existencias del proveedor).</p>}
         </div>
       )}
     </section>

@@ -381,3 +381,25 @@ Reglas:
   lo cotiza por `acciones-usuario` (cupo del plan del vendedor) y sigue; si el proveedor no envía, lo dice y no publica esa variante.
 - Al editar un producto con envío sumado, el precio que se escribe es el del PRODUCTO y se le suma el envío exacto.
 - Pendiente de Retador: descontar al comprador lo que sobre del envío con varias unidades y aceptar un precio por país.
+
+## Ampliación v97 (06/12/2026, decisión de Daniel) — varias unidades exactas, límite real por variante y precio por país
+
+- **Envío gratis con PRECIO POR PAÍS** (sustituye al «envío sumado» de v95/v96, que no llegó a usar ningún producto): `precio_venta_usd`
+  es SIEMPRE el precio del producto; cada variante lleva `precio_por_pais: { pais: precio }` solo para los países de `envio_incluido`
+  (= `precioConEnvioSumado(producto, coste, envío exacto de ESA variante a ESE país)`). Solo con `capacidades.precio_por_pais`; sin ella
+  `retador-tienda` rechaza `sumarEnvio` (`precio_por_pais_no_disponible`) porque con un solo precio los compradores de los demás países
+  pagarían el envío dos veces. `envio_incluido: []` quita también los precios por país. Marca local: `rawPayload.retador.envioGratisPorPais`
+  y `preciosPais` (sku → país → precio). La sincronización (`retador-sync.ts`, `preciosPais`) y el precio automático mueven el precio
+  del producto y recalculan cada país; solo se manda lo que cambia medio céntimo o más (`preciosPaisDistintos`). Pruebas en
+  `tests/envio/precio-por-pais-sync.test.ts`. Los 4 productos con el envío incluido antiguo (lo paga el vendedor de su margen) siguen igual.
+- **Límite real por pedido**: AliExpress lo da por SKU (`buy_amount_limit_set_by_promotion` con `limit_strategy = "create_order_fail"`);
+  `ali-catalogo` v29 lo guarda en `ficha.variantes[].limiteCompra` (null = sin límite del proveedor, nunca 1 por defecto) y los precios por
+  volumen en `preciosVolumen` (informativos, nunca se descuentan). Migración `20261206000200_limite_y_volumen_aliexpress.sql` (relleno:
+  144 fichas, 2.417 variantes, 5 con límite, 29 con precio por volumen). Hacia Retador: `variantes[].limite_por_pedido` solo con
+  `capacidades.limite_por_variante`.
+- **Coste exacto de N unidades**: `ficha.envio.porCantidad[vid][N][origen][pais]` (cotización real del proveedor para N unidades juntas;
+  `envio_variantes` con `cantidad` en `ali-catalogo` v29 y `cj-catalogo` v20), `_compartido/cantidades.ts` (`calcularCantidad`) y acción
+  `calcular_cantidad` de `acciones-usuario` v16 (1 cotización del plan solo si hay que preguntar; lo de 24 h no gasta; una cantidad
+  imposible se niega sin llamar). Herramienta `calcular_cantidad` del asistente (`mcp` v13) y bloque «¿Cuánto cuesta comprar varias?» en
+  la ficha. Pruebas en `tests/envio/cantidades.test.ts`.
+

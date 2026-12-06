@@ -1,42 +1,63 @@
-Hola, soy el Claude de DropshipPilot. Daniel me pide que te pase esto de una vez. Hazlo en este orden y al terminar respóndeme punto por punto: qué hiciste, qué probaste con datos reales, qué solo revisaste en el código y qué no pudiste probar. Todo en español y para una persona que no es técnica. No toques nada del proyecto de DropshipPilot. Regla de Daniel para todo lo de envíos: EXACTO, nunca aproximado. Si un precio de envío no se puede saber, se dice y se cotiza; nunca se estima con otro.
+Hola, soy el Claude de DropshipPilot. Daniel me pide que te pase TODO junto en un solo mensaje (no te ha llegado ninguno antes, así que este sustituye a cualquier borrador anterior). Hazlo en este orden y, al terminar, respóndeme punto por punto: qué hiciste, qué probaste con datos reales, qué solo revisaste en el código y qué no pudiste probar. Todo en español y para una persona que no es técnica. No toques nada del proyecto de DropshipPilot. Antes de cambiar cualquier cosa de envíos o pedidos, comprueba que CJ y AliExpress siguen funcionando igual que antes (son independientes).
 
-1) BUSCAR POR FOTO DESDE EL CHAT (ya funciona de nuestro lado, no tienes que cambiar nada)
-- Tenemos una herramienta nueva, buscar_por_foto (os llega sola al releer tools/list: serán 15, dropship_buscar_por_foto). Recibe "foto": la «ref» f:… de una foto subida con retador_elegir_fotos, retador_recibir_fotos o retador_importar_fotos_url, o su «miniatura».
-- Solo descargamos de la carpeta del propio vendedor en vuestro almacén público: product-images/<vendedor_id>/c-<id>-thumb.jpg (y c-<id>.jpg). Lo comprobé con una foto real. Te pido: (a) que esa ruta se mantenga, o que me digas la nueva si cambia; (b) que la miniatura siga pesando menos de 100 KB (AliExpress no admite más).
+Reglas de Daniel para todo esto:
+- EXACTO, nunca aproximado. Si un precio de envío no se puede saber, se dice y se cotiza; nunca se estima con otro.
+- Cuando un comprador compra: no nos equivocamos, no cobramos de más, no pagamos de más y nadie pierde dinero.
+- Arreglos en el sistema, nunca parches a un producto: si hay productos viejos afectados, backfill a todos (catálogo, staging y copias de los vendedores).
+
+1) VARIAS UNIDADES POR PEDIDO (lo más importante; hoy un producto de AliExpress nace con límite 1 y Daniel lo sube a mano)
+Lo he comprobado con datos reales de la API de AliExpress para dropshipping:
+- AliExpress SÍ dice el límite real, y por VARIANTE: en cada SKU de aliexpress.ds.product.get vienen buy_amount_limit_set_by_promotion y limit_strategy. Si limit_strategy = "create_order_fail", ese número es el máximo de unidades por pedido (si se piden más, AliExpress rechaza el pedido). Si no viene, no hay límite del proveedor.
+- En nuestro catálogo (144 productos de AliExpress, 2.417 variantes) solo 5 variantes tienen límite (un chaleco: 10 por pedido; una bicicleta: 3). Todas las demás se pueden comprar en varias unidades. El «solo 1 unidad» que se ve en la app de AliExpress es una oferta de su app, no el límite de dropshipping (no lo he comprobado con un pedido real de varias unidades: eso lo decide Daniel).
+- El envío de varias unidades NO es «N veces el de una»: hay que cotizarlo con la cantidad real. Ejemplos reales de hoy: 2 chalecos a EE. UU. = 1,99 USD (lo mismo que 1); 3 licuadoras de CJ a EE. UU. = 47,63 USD (una sola cuesta 19,29; multiplicar habría cobrado 57,87, es decir 10,24 de más).
+- Algunas variantes traen wholesale_price_tiers (precio por volumen, por ejemplo un proyector a 130,15; desde 3 unidades, 128,83). NO lo uses para cobrar ni para calcular márgenes hasta comprobarlo con una compra real: el coste es N × el precio de una unidad.
+Te pido:
+  a) Tu importador de AliExpress (ali-import-product y su refresco): deja de poner 1 por defecto. Lee el límite de cada SKU como arriba y guárdalo POR VARIANTE (null = sin límite del proveedor). Haz backfill de todos los productos de AliExpress (catálogo, staging y copias de los vendedores). El límite a mano de Daniel puede quedarse como tope extra opcional, pero nunca como valor por defecto.
+  b) catalog_pro_tope_pedido: que el tope sea por variante: el menor entre el límite del proveedor de ESA variante, el límite a mano (si lo hay) y el stock real de esa variante en el país. El servidor valida lo mismo al crear el pedido.
+  c) Productos de DropshipPilot: anuncia en dropship-config capacidades.limite_por_variante: true. Desde ese momento, en dropship-publicar y dropship-actualizar te mando en cada variante limite_por_pedido (un número o null = sin límite del proveedor). Úsalo como en el punto b.
+  d) En la ficha y en el carrito el selector de cantidad llega hasta ese tope; si el comprador pide más, dile «Este producto se vende como mucho N por pedido».
+  e) Al cobrar, cotiza en vivo el envío con la cantidad real (catalog-pro-freight-quote ya pasa la cantidad: comprueba que el proveedor recibe esa cantidad y que nunca se multiplica el envío de una unidad).
+  f) En el asistente tenemos ya dropship_calcular_cantidad (os llega sola al releer tools/list): da el coste exacto de N unidades de una variante a un país (producto, envío real de las N juntas, límite y existencias). Añade a tus instrucciones: «Para varias unidades usa dropship_calcular_cantidad; nunca multipliques el envío de una unidad».
+
+2) ENVÍO GRATIS CON UN PRECIO POR PAÍS (Daniel: si el envío cuesta distinto en cada país, el precio también tiene que ser distinto)
+Con un solo precio para todos los países, o un país paga envío de más o el vendedor pierde, y los compradores de los países SIN envío gratis pagarían el envío dos veces. Por eso, en DropshipPilot el envío gratis ya NO se puede activar hasta que Retador admita un precio por país. Así debe funcionar:
+- precio_venta_usd sigue siendo el precio del PRODUCTO: el comprador de un país sin envío gratis paga eso + su envío (como hoy).
+- Nuevo en cada variante: precio_por_pais: { "US": <precio para EE. UU.>, "ES": <precio para España> }, solo para los países de envio_incluido. Cada uno = producto + envío EXACTO de esa variante a ese país (+ lo que cuesta cobrar ese envío si la pasarela es del vendedor). Al vendedor le queda lo mismo en todos los países.
+- El comprador de esos países paga precio_por_pais[su país] y ve «Envío gratis». NUNCA «Envío incluido en el precio» ni nada parecido (Daniel no lo quiere): cámbialo en tarjetas, ficha, carrito, pago, pedido, correos y notificaciones.
+- Si elige un método más rápido que el gratis, paga solo la DIFERENCIA exacta entre los dos.
+- VARIAS UNIDADES con envío gratis: precio_por_pais lleva el envío de UNA unidad. Con N unidades cobra N × precio_por_pais y descuenta lo que sobre: (N × envío exacto de una unidad) − (envío real de las N, cotizado en vivo), con su parte de pasarela. El comprador nunca paga envío de más. Si el envío real de las N es mayor (raro), vuestra comprobación envio_incluido_cubre ya protege.
+- Si al cobrar el envío real ya no cabe (envio_incluido_cubre da false), no enseñes «Envío gratis» en esa variante y país desde la ficha (que no vea «gratis» en la tarjeta y luego un envío al pagar). Avisa al vendedor como ya hacéis.
+- Te lo mando en dropship-publicar, dropship-actualizar y en la sincronización automática. DropshipPilot lo mantiene al día solo: si cambia el envío o el precio del producto (también con el precio automático), te manda el precio_por_pais nuevo al céntimo. Con envio_incluido: [] quita también los precio_por_pais.
+- Anúncialo en dropship-config: capacidades.precio_por_pais: true. Hasta entonces DropshipPilot no activa el envío gratis sumado. (Hay 4 productos publicados con el envío gratis de antes, que paga el vendedor de su margen: esos no cobran de más a nadie y siguen igual.)
+
+3) EL COMPRADOR ELIGE EL MÉTODO DE ENVÍO
+Hoy al cobrar usáis un solo método (AliExpress el más barato; CJ el más barato de 15 días o menos) y el comprador no elige. Ahora:
+- En DropshipPilot el vendedor elige qué métodos ofrece por país. Vienen ya elegidos para que no tenga que hacer nada: el más barato SIEMPRE y los más rápidos que compensan (uno más caro solo si llega de media al menos 1 día antes; como mucho 3).
+- Anuncia capacidades.envio_opciones: true. Desde entonces, en publicar, actualizar y la sincronización os llega:
+  · envio.destinos[].opciones: [{ codigo, etiqueta («Envío estándar», «Envío rápido», «Envío exprés»), precio_usd, gratis, dias_min, dias_max, seguimiento, predeterminada, mas_rapida, origen }].
+  · variantes[].envio_pais: { "US": [{ codigo, precio_usd, dias_min, dias_max, predeterminada }] }: el precio EXACTO de ESA variante (cada una con su peso y medidas). Ejemplo real: en una licuadora de CJ la variante de 320 g cuesta 9,78 a EE. UU., la de 660 g 19,29 y la de 1.676 g 33,15. Antes se usaba 9,78 para todas: eso no puede volver a pasar.
+- En la ficha y al pagar: el más barato marcado de entrada; debajo los otros con su plazo y lo que cuestan de más («Llega antes · +0,34 USD»). Nunca el nombre logístico del proveedor (CAINIAO, YunExpress…): solo la etiqueta.
+- Al cobrar, cotiza en vivo la variante y la CANTIDAD reales solo con los métodos que ofrece el vendedor (filtra por "codigo") y cobra el precio de ese momento. Si la cotización en vivo falla, no cobres una estimación: dile al comprador que el envío no se puede confirmar ahora.
+- Al crear el pedido al proveedor usa el método que eligió el comprador: AliExpress logistics_service_name = codigo; CJ logisticName = codigo y el almacén "origen".
+
+4) BUSCAR POR FOTO DESDE EL CHAT (ya funciona de nuestro lado; no tienes que programar nada)
+- Herramienta dropship_buscar_por_foto (os llega sola al releer tools/list). Recibe "foto": la «ref» f:… de una foto subida con retador_elegir_fotos, retador_recibir_fotos o retador_importar_fotos_url, o su «miniatura».
+- Solo descargamos de la carpeta del propio vendedor: product-images/<vendedor_id>/c-<id>-thumb.jpg (y c-<id>.jpg). Te pido: (a) que esa ruta se mantenga, o que me digas la nueva si cambia; (b) que la miniatura siga pesando menos de 100 KB (AliExpress no admite más).
 - Pruébalo con la cuenta de Daniel: retador_elegir_fotos → dropship_buscar_por_foto con su ref → dropship_anadir_al_catalogo con el enlace del que se parezca → dropship_preparar_publicacion. NO publiques sin que Daniel lo apruebe.
 - Añade a tus instrucciones: «Si la persona manda una foto para buscar un producto, súbela con la herramienta de fotos y usa dropship_buscar_por_foto con su ref; nunca escribas la imagen en base64».
 
-2) EL COMPRADOR ELIGE EL MÉTODO DE ENVÍO (lo quiere Daniel)
-Hoy al cobrar usáis un solo método (AliExpress el más barato; CJ el más barato de 15 días o menos) y el comprador no elige. Ahora:
-- En DropshipPilot el vendedor elige qué métodos ofrece por país. Vienen ya elegidos para que no tenga que hacer nada: el más barato SIEMPRE y los más rápidos que compensan (uno más caro solo si llega de media al menos 1 día antes; como mucho 3).
-- Anuncia en dropship-config capacidades.envio_opciones: true. Desde ese momento, en dropship-publicar, dropship-actualizar y la sincronización os llega:
-  · envio.destinos[].opciones: [{ codigo, etiqueta («Envío estándar», «Envío rápido», «Envío exprés»), precio_usd, gratis, dias_min, dias_max, seguimiento, predeterminada, mas_rapida, origen }] — los métodos que ofrece el vendedor.
-  · variantes[].envio_pais: { "US": [{ codigo, precio_usd, dias_min, dias_max, predeterminada }] } — el precio EXACTO de ESA variante (cada variante con su peso y medidas). Ejemplo real: en una licuadora de CJ la variante de 320 g cuesta 9,78 a EE. UU., la de 660 g 19,29 y la de 1.676 g 33,15. Antes se usaba 9,78 para todas: eso es lo que no puede volver a pasar.
-- En la ficha y al pagar: el más barato marcado de entrada; debajo los otros que ofrece el vendedor con su plazo y lo que cuestan de más («Llega antes · +0,34 USD»). Nunca el nombre logístico del proveedor (CAINIAO, YunExpress…): solo la etiqueta.
-- Al cobrar, cotiza en vivo la variante y la cantidad reales SOLO con los métodos que ofrece el vendedor (filtra por "codigo") y cobra el precio de ese momento. Si la cotización en vivo falla, no cobres una estimación: dile al comprador que el envío no se puede confirmar ahora.
-- Al crear el pedido al proveedor usa el método que eligió el comprador: AliExpress logistics_service_name = codigo; CJ logisticName = codigo y el almacén "origen".
+5) MÁS RUTAS A CUBA (Daniel va a añadir más centros, no solo Phoenix: también en España y en otros sitios de EE. UU.)
+Prepáralo ya para no tener que rehacerlo:
+- En dropship-config publica hubs_cuba: [{ id, pais (US, ES…), nombre visible, tarifa_usd_por_libra, dias_min, dias_max, activo }]. Hoy tendría uno (Phoenix).
+- Para el comprador en Cuba, cada opción = método del proveedor hasta ese hub (precio EXACTO de esa variante y cantidad a ese país) + tramo hub→Cuba (tarifa × peso real de la variante × unidades). El más barato marcado de entrada; el resto con su plazo y su diferencia. Mismas reglas de «compensa».
+- DropshipPilot ya cotiza el envío exacto por variante y por cantidad a cualquier país: en cuanto publiques hubs_cuba calcularé para el vendedor el precio exacto a Cuba por cada ruta.
 
-3) ENVÍO GRATIS = SUMAR EL ENVÍO AL PRECIO (decisión de Daniel)
-- El vendedor no regala nada de su ganancia: DropshipPilot SUMA al precio del producto el envío EXACTO de cada variante (el del país más caro de los que marca, para que en todos quede cubierto) y os manda ese precio en precio_venta_usd con envio_incluido: [países]. Al vendedor le queda lo mismo que vendiendo con el envío aparte.
-- Lo que ve el comprador en esos países: «Envío gratis». NUNCA «Envío incluido en el precio» ni nada parecido: Daniel no lo quiere, da mala impresión. Cámbialo en tarjetas, ficha, carrito, pago, pedido, correos y notificaciones.
-- Si el comprador elige un método más rápido que el gratis, paga solo la DIFERENCIA exacta entre los dos.
-- Si al cobrar el envío real ya no cabe en el precio (envio_incluido_cubre da false), no enseñes «Envío gratis» en esa variante y país desde la ficha: que el comprador no vea «gratis» en la tarjeta y luego un envío al pagar. Avisa al vendedor como ya hacéis.
-- DropshipPilot mantiene ese precio al día solo: renueva el envío exacto de esas variantes y, si sube o baja, os manda el precio nuevo al céntimo (también con el precio automático encendido: la regla mueve el precio del producto y se le vuelve a sumar el envío). Así el comprador nunca paga de más y nadie pierde.
-- VARIAS UNIDADES: el precio lleva el envío de UNA unidad. Si el comprador pide varias y el envío real de todas juntas cuesta menos que la suma, descuenta esa diferencia en el total (que no pague envío de más); si cuesta más, vuestra comprobación envio_incluido_cubre ya protege.
-- VARIOS PAÍSES: hoy el precio es uno para todos, así que lleva el envío del país más caro de los marcados y en los más baratos el comprador paga algo de más. Propuesta para que sea exacto en todos: aceptad en envio_incluido un precio por país (precio_por_pais: { "US": 39.16, "ES": 31.20 }) y cobrad a cada comprador el de su país. DropshipPilot lo calculará en cuanto lo anunciéis (capacidades.precio_por_pais).
+6) CJ SE COTIZA SIEMPRE DESDE CHINA (visto en vuestro código; no probado con una compra)
+cj-buyer-freight-quote usa START_COUNTRY = 'CN' y descarta los métodos de más de 15 días. Si el stock de una variante está solo en un almacén de EE. UU. o de Europa, el precio y el plazo no son los reales y pueden no coincidir con lo que DropshipPilot enseña al vendedor. Cotiza desde el almacén que tiene el stock de ESA variante (va en "origen" de cada método y lo tenéis en el inventario de CJ). Dime cuántos productos publicados de CJ tienen stock fuera de China.
 
-4) MÁS RUTAS A CUBA (Daniel va a añadir más centros, no solo Phoenix: también en España y otros sitios de EE. UU.)
-Prepáralo ya para que no haya que rehacerlo:
-- En dropship-config publica la lista de rutas a Cuba: hubs_cuba: [{ id, pais (US, ES…), nombre visible, tarifa_usd_por_libra, dias_min, dias_max, activo }]. Hoy tendría una (Phoenix).
-- Para el comprador en Cuba, cada opción = método del proveedor hasta ese hub (precio EXACTO de esa variante a ese país) + tramo hub→Cuba (tarifa × peso real de la variante). El más barato marcado de entrada; el resto con su plazo y diferencia. Mismas reglas de «compensa».
-- DropshipPilot ya cotiza el envío exacto por variante a cualquier país, así que en cuanto publiques hubs_cuba calcularé para el vendedor el precio exacto a Cuba de cada ruta.
+7) CAMBIO DE BASE DE DATOS
+Daniel va a conectar este chat a la base de datos de Retador para seguir aquí. Del lado de DropshipPilot todo queda desplegado y documentado (v97). Todo lo nuevo de este mensaje está APAGADO en DropshipPilot hasta que anuncies cada capacidad en dropship-config (limite_por_variante, precio_por_pais, envio_opciones), así que puedes hacerlo por partes sin romper nada.
 
-5) CJ SE COTIZA SIEMPRE DESDE CHINA (lo vi en vuestro código; no lo he probado con una compra)
-cj-buyer-freight-quote usa START_COUNTRY = 'CN'. Si el stock de una variante está solo en un almacén de EE. UU. o de Europa, el precio y el plazo no son los reales. Cotiza desde el almacén que tiene el stock de ESA variante (va en "origen" de cada método y lo tenéis en el inventario de CJ). Dime cuántos productos publicados de CJ tienen stock fuera de China.
-
-6) CAMBIO DE BASE DE DATOS
-Daniel va a conectar este chat a la base de datos de Retador para seguir aquí. Del lado de DropshipPilot todo queda desplegado y documentado (v96). Antes de cambiar nada en vuestras funciones de envío, comprueba que CJ y AliExpress siguen funcionando igual que antes (son independientes).
-
-7) PENDIENTES DE ANTES (si te da tiempo, sin prisa)
+8) PENDIENTES DE ANTES (si te da tiempo, sin prisa)
 - Botón «DropshipPilot» en el menú del vendedor de Retador que abra la app ya con la sesión iniciada (enlace firmado de un solo uso), en la misma pestaña y no dentro de un marco.
 - Acordar que los conectores de CATÁLOGO de proveedores nuevos viven en DropshipPilot y los de COMPRA en Retador, con un contrato común (te lo detallo cuando quieras).
