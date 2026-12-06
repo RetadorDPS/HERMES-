@@ -4,6 +4,8 @@
  *
  *   completar_ficha {itemId}                 Descarga la ficha completa del producto (variantes, stock, peso, reseñas).
  *   cotizar_envio  {itemId, paises?}         Cotiza el envío del producto a uno o varios países (hasta 12).
+ *   cotizar_envio_variantes {itemId, variantes, paises}  Envío EXACTO de variantes concretas (v95): 1 de COTIZACION_ENVIO por cada
+ *                                            variante distinta (las gemelas, mismo peso y medidas, cuentan como una) y país; lo ya exacto no gasta.
  *   buscar_proveedor {proveedor, palabra, pagina?, orden?}  Búsqueda en vivo en CJ o AliExpress: cada búsqueda nueva = 1 del cupo BUSQUEDA (solo la
  *                                            primera página; bajar para ver más, hasta la página 15, no gasta); repetida en 24 h no gasta.
  *   buscar_proveedor_foto {imagen}           Productos PARECIDOS a una foto (solo AliExpress: CJ no ofrece buscar por foto a las aplicaciones).
@@ -24,6 +26,8 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { problemasBusqueda } from "../_compartido/conector.ts";
+import { envioExactoDeVariante, grupoEnvio, varianteDe } from "../_compartido/opciones-envio.ts";
+import { stockPorOrigen } from "../_compartido/retador-stock.ts";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -290,6 +294,73 @@ Deno.serve(async (req) => {
       return responder({ ok: false, codigo: "error_interno", error: "AliExpress no respondió a tiempo. No se ha gastado nada de tu cupo; inténtalo de nuevo más tarde." });
     } finally {
       await servicio.rpc("soltar_turno_proveedor", { p_proveedor: proveedor });
+    }
+  }
+
+  /* ── Envío EXACTO de variantes concretas (v95): el envío depende del peso y las medidas de cada variante; nunca se estima ── */
+  if (accion === "cotizar_envio_variantes") {
+    const itemIdV = String(cuerpo?.itemId ?? "");
+    const { data: itemV } = await servicio.from("CatalogItem").select("id,provider").eq("id", itemIdV).maybeSingle();
+    if (!itemV) return responder({ ok: false, codigo: "producto_no_encontrado", error: "Ese producto ya no está en el catálogo" });
+    const { data: detV } = await servicio.from("CatalogItemDetail").select("ficha").eq("itemId", itemIdV).maybeSingle();
+    const fichaV: any = detV?.ficha;
+    if (!Array.isArray(fichaV?.variantes) || !fichaV.variantes.length) return responder({ ok: false, codigo: "ficha_incompleta", error: "Primero hay que completar la ficha de este producto." });
+    const paisesV = [...new Set<string>((Array.isArray(cuerpo?.paises) ? cuerpo.paises : []).map((p: unknown) => String(p).toUpperCase().slice(0, 2)).map((p: string) => (p === "CU" ? "US" : p)))].filter((p) => /^[A-Z]{2}$/.test(p)).slice(0, MAX_PAISES);
+    const idsV = [...new Set<string>((Array.isArray(cuerpo?.variantes) ? cuerpo.variantes : []).map((v: unknown) => String(v)))].slice(0, 100);
+    if (!paisesV.length || !idsV.length) return responder({ ok: false, codigo: "datos_invalidos", error: "Indica las variantes y al menos un país" });
+    const esCj = itemV.provider === "CJ_DROPSHIPPING";
+    const frescaV = (c: { actualizado: string | null }) => c.actualizado !== null && Date.now() - Date.parse(c.actualizado) < 24 * 3_600_000;
+    // Lo que falta de verdad: una representante por grupo de gemelas y país sin cotización exacta reciente
+    const faltan = (ficha: any) => {
+      const pares = new Map<string, { vid: string; pais: string }>();
+      for (const id of idsV) {
+        const v = varianteDe(ficha, id);
+        if (!v?.vid) continue;
+        const origenes = esCj ? new Set([...stockPorOrigen(v, "cj").origenes].filter(([, n]) => n > 0).map(([o]) => o)) : null;
+        if (origenes && !origenes.size) continue; // sin existencias no se cotiza
+        const exacto = envioExactoDeVariante(ficha, v, origenes);
+        for (const pais of paisesV) {
+          if ((exacto[pais] ?? []).some(frescaV)) continue;
+          const clave = `${grupoEnvio(v) ?? `vid:${v.vid}`}|${pais}`;
+          if (!pares.has(clave)) pares.set(clave, { vid: String(v.vid), pais });
+        }
+      }
+      return [...pares.values()];
+    };
+    const pendientes = faltan(fichaV);
+    if (!pendientes.length) return responder({ ok: true, yaAlDia: true, gastado: 0, mensaje: "El envío exacto de esas variantes ya estaba cotizado. No se ha gastado nada de tu cupo" });
+    const cantidadV = pendientes.length;
+    const turnoV = await servicio.rpc("tomar_turno_proveedor", { p_proveedor: itemV.provider, p_segundos: TURNO_SEGUNDOS });
+    if (turnoV.error || turnoV.data !== true) return responder({ ok: false, codigo: "ocupado", error: "Hay otra consulta al proveedor en curso. Espera unos segundos y vuelve a intentarlo (no se ha gastado nada de tu cupo)." });
+    let gastadoV = false;
+    try {
+      if (!sinLimite) {
+        const c = await servicio.rpc("consumir_cuota", { p_user: uid, p_tipo: "COTIZACION_ENVIO", p_cantidad: cantidadV });
+        if (c.error) return responder({ ok: false, codigo: "cuota", error: "No se pudo comprobar tu límite. Inténtalo de nuevo en un momento." });
+        if (!(c.data as any)?.permitido) return responder({ ok: false, codigo: "cuota", error: mensajeDeCuota("COTIZACION_ENVIO", c.data), cuota: c.data });
+        gastadoV = true;
+      }
+      const respuesta: any = await llamarProveedor(itemV.provider, {
+        accion: "envio_variantes", id: itemIdV, vids: [...new Set(pendientes.map((p) => p.vid))], paises: [...new Set(pendientes.map((p) => p.pais))],
+      });
+      const llamadasReales = Number(respuesta?.llamadasACj ?? respuesta?.llamadasAAliExpress ?? 0);
+      if (llamadasReales > 0) await servicio.rpc("sumar_llamadas_proveedor", { p_proveedor: itemV.provider, p_llamadas: llamadasReales, p_rechazos: 0 });
+      // Se cobra solo lo que el proveedor llegó a contestar (con métodos o diciendo que no envía); lo demás se devuelve
+      const { data: despues } = await servicio.from("CatalogItemDetail").select("ficha").eq("itemId", itemIdV).maybeSingle();
+      const contestadas = respuesta?.ok ? pendientes.filter(({ vid, pais }) => Object.values<any>((despues?.ficha as any)?.envio?.porVariante?.[vid] ?? {}).some((m) => m?.[pais])).length : 0;
+      const sinCobrar = cantidadV - contestadas;
+      if (gastadoV && sinCobrar > 0) await servicio.rpc("devolver_cuota", { p_user: uid, p_tipo: "COTIZACION_ENVIO", p_cantidad: sinCobrar });
+      const quedan = faltan((despues?.ficha as any) ?? fichaV).length;
+      return responder({
+        ...respuestaPublica(respuesta, esAdmin), gastado: gastadoV ? contestadas : 0, ...(sinCobrar > 0 ? { devuelto: true } : {}),
+        sinEnvio: Array.isArray(respuesta?.sinEnvio) ? respuesta.sinEnvio.slice(0, 20) : [], quedanPorCotizar: quedan,
+      });
+    } catch (e) {
+      if (gastadoV) await servicio.rpc("devolver_cuota", { p_user: uid, p_tipo: "COTIZACION_ENVIO", p_cantidad: cantidadV });
+      console.error("acciones-usuario", accion, (e as Error)?.message);
+      return responder({ ok: false, codigo: "error_interno", error: "El proveedor no respondió a tiempo. No se ha gastado nada de tu cupo; inténtalo de nuevo más tarde." });
+    } finally {
+      await servicio.rpc("soltar_turno_proveedor", { p_proveedor: itemV.provider });
     }
   }
 

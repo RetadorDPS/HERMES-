@@ -3,13 +3,13 @@
 // solo tiene una línea que lo importa desde ESE commit (dirección fija de jsDelivr, no cambia aunque cambie `main`):
 //   import 'https://raw.githubusercontent.com/RetadorDPS/HERMES-/<commit completo>/supabase/paquetes/<funcion>.js';
 // Supabase descarga y empaqueta el archivo al desplegar; después no depende de GitHub.
-// Uso: node scripts/desplegar/empaquetar.mjs retador-tienda | mcp | acciones-usuario | ali-catalogo
+// Uso: node scripts/desplegar/empaquetar.mjs retador-tienda | mcp | acciones-usuario | ali-catalogo | cj-catalogo
 import { build } from 'esbuild';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const funcion = process.argv[2];
-const admitidas = ['retador-tienda', 'mcp', 'acciones-usuario', 'ali-catalogo'];
+const admitidas = ['retador-tienda', 'mcp', 'acciones-usuario', 'ali-catalogo', 'cj-catalogo'];
 if (!admitidas.includes(funcion)) {
   console.error(`Indica la función: ${admitidas.join(' | ')}`);
   process.exit(1);

@@ -20,6 +20,8 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { compararVariantes, vigilarVariantes } from "./cambios.ts";
 import { guardarListado } from "./catalogo-guardar.ts";
+import { envioExactoDeVariante, varianteDe } from "./opciones-envio.ts";
+import { stockPorOrigen } from "./retador-stock.ts";
 
 const BASE = "https://developers.cjdropshipping.com/api2.0/v1";
 const PROVEEDOR = "CJ_DROPSHIPPING";
@@ -227,7 +229,7 @@ Deno.serve(async (req) => {
   let accion: string = cuerpo?.accion ?? "probar";
   const interna = jwt !== "" && jwt === Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if (interna) {
-    if (accion !== "importar" && accion !== "envio" && accion !== "refrescar" && accion !== "detalle" && accion !== "buscar") return responder({ ok: false, error: "Esta acción no está permitida por la vía interna" }, 403);
+    if (accion !== "importar" && accion !== "envio" && accion !== "refrescar" && accion !== "detalle" && accion !== "buscar" && accion !== "envio_variantes") return responder({ ok: false, error: "Esta acción no está permitida por la vía interna" }, 403);
   } else {
     const { data: auth } = await servicio.auth.getUser(jwt);
     const uid = auth?.user?.id;
@@ -697,6 +699,57 @@ Deno.serve(async (req) => {
   }
 
   /* ───────────────────────────── envío mundial (origen × destino) ───────────────────────────── */
+  /* ───────────────────────── envío EXACTO de variantes concretas (v95) ─────────────────────────
+   * CJ calcula el envío con el peso y las medidas de la variante (`vid`) y desde el almacén que la tiene. Se cotiza con ESA
+   * variante desde los almacenes donde ELLA tiene existencias y se guarda en `ficha.envio.porVariante[vid][almacén][país]`, sin
+   * tocar la cotización del producto. Una gemela (mismo peso y medidas) ya cotizada vale y no se repite. Nunca se estima.
+   */
+  if (accion === "envio_variantes") {
+    const id = String(cuerpo?.id ?? "");
+    const pedidas: string[] = [...new Set<string>((Array.isArray(cuerpo?.vids) ? cuerpo.vids : []).map((v: unknown) => String(v)))].slice(0, 40);
+    const paises: string[] = [...new Set<string>((Array.isArray(cuerpo?.paises) ? cuerpo.paises : []).map((p: unknown) => String(p).toUpperCase().slice(0, 2)))].filter((p) => /^[A-Z]{2}$/.test(p) && p !== "CU").slice(0, 12);
+    if (!id || !pedidas.length || !paises.length) return responder({ ok: false, error: "Indica el artículo, las variantes y los países", ...diagnostico });
+    const { data: det } = await servicio.from("CatalogItemDetail").select("ficha,raw").eq("itemId", id).maybeSingle();
+    if (!det || !Array.isArray((det.ficha as any)?.variantes)) return responder({ ok: false, error: "Primero hay que completar la ficha de este artículo", ...diagnostico });
+    const ficha: any = det.ficha;
+    ficha.envio = { ...(ficha.envio ?? {}), porOrigen: { ...(ficha.envio?.porOrigen ?? {}) }, porVariante: { ...(ficha.envio?.porVariante ?? {}) } };
+    const crudo: Record<string, any> = { ...(((det.raw as any)?.envioVariantes) ?? {}) };
+    const fresca = (c: { actualizado: string | null }) => c.actualizado !== null && Date.now() - Date.parse(c.actualizado) < FRESCURA_ENVIO_MS;
+    const avisos: string[] = [];
+    const sinEnvio: string[] = [];
+    let hechas = 0;
+    for (const idVar of pedidas) {
+      const v = varianteDe(ficha, idVar);
+      if (!v?.vid) { avisos.push(`La variante ${idVar} no está en la ficha`); continue; }
+      const origenes = [...stockPorOrigen(v, "cj").origenes].filter(([o, n]) => n > 0 && /^[A-Z]{2}$/.test(o)).map(([o]) => o).slice(0, MAX_ORIGENES);
+      if (!origenes.length) { avisos.push(`«${v.nombre ?? v.vid}» no tiene existencias en ningún almacén: no se cotiza`); continue; }
+      for (const pais of paises) {
+        const yaExactas = envioExactoDeVariante(ficha, v, new Set(origenes))[pais] ?? [];
+        for (const origen of origenes) {
+          if (yaExactas.some((c) => c.origen === origen && fresca(c))) continue;
+          if (hechas >= MAX_COTIZACIONES) { if (!avisos.some((a) => a.startsWith("Se alcanzó"))) avisos.push(`Se alcanzó el máximo de ${MAX_COTIZACIONES} cotizaciones por vez: vuelve a pedirlo para seguir`); break; }
+          const rf = await cj("/logistic/freightCalculate", { metodo: "POST", cuerpo: { startCountryCode: origen, endCountryCode: pais, products: [{ quantity: 1, vid: String(v.vid) }] } });
+          hechas += 1;
+          crudo[`${v.vid}:${origen}:${pais}`] = rf.ok ? rf.datos : { error: rf.mensaje };
+          const opciones = rf.ok
+            ? (Array.isArray(rf.datos) ? rf.datos : [rf.datos]).filter(Boolean).map((o: any) => {
+                const dias = rangoDias(o.logisticAging ?? o.aging ?? o.arrivalTime);
+                const nombre = String(o.logisticName ?? o.name ?? "Envío CJ");
+                // En CJ el pedido se crea con el nombre del método (logisticName): ese es su código
+                return { nombre, codigo: o.logisticName ? String(o.logisticName) : null, precio: numeroONulo(o.logisticPrice ?? o.price ?? o.postage), diasMin: dias.min, diasMax: dias.max, textoDias: o.logisticAging ?? o.aging ?? o.arrivalTime ?? null };
+              })
+            : [];
+          const porVid = (ficha.envio.porVariante[String(v.vid)] = { ...(ficha.envio.porVariante[String(v.vid)] ?? {}) });
+          porVid[origen] = { ...(porVid[origen] ?? {}), [pais]: { actualizado: ahoraIso(), opciones, ...(rf.ok ? {} : { error: rf.mensaje }) } };
+          if (!opciones.length) sinEnvio.push(`${v.nombre ?? v.vid} desde ${origen} → ${pais}`);
+        }
+      }
+    }
+    const { error: eEnv } = await servicio.from("CatalogItemDetail").update({ ficha, raw: { ...((det.raw as any) ?? {}), envioVariantes: crudo } }).eq("itemId", id);
+    if (eEnv) return responder({ ok: false, error: `No se pudo guardar el envío: ${eEnv.message}`, ...diagnostico });
+    return await cerrarOk({ mensaje: `${hechas} cotizaciones exactas nuevas`, cotizadas: hechas, sinEnvio, avisos });
+  }
+
   if (accion === "envio") {
     const id = String((Array.isArray(cuerpo?.ids) ? cuerpo.ids[0] : cuerpo?.id) ?? "");
     if (!id) return responder({ ok: false, error: "Indica el artículo", ...diagnostico });

@@ -34,6 +34,77 @@ function problemasBusqueda(r) {
   return p;
 }
 
+// supabase/functions/_compartido/retador-stock.ts
+var entero = (n) => typeof n === "number" && Number.isFinite(n);
+function stockPorOrigen(variante, proveedor) {
+  const filas = Array.isArray(variante?.stock) ? variante.stock : [];
+  const origenes = /* @__PURE__ */ new Map();
+  if (proveedor === "aliexpress") {
+    const totales = filas.map((f) => f?.total).filter(entero);
+    return { total: totales.length ? Math.max(0, ...totales) : null, origenes, almacen: null, fabrica: null };
+  }
+  let total = null, almacen = null, fabrica = null;
+  for (const f of filas) {
+    const partes = [f?.cj, f?.fabrica].filter(entero);
+    const unidades = partes.length ? partes.reduce((a, b) => a + b, 0) : entero(f?.total) ? f.total : null;
+    if (unidades === null) continue;
+    total = (total ?? 0) + unidades;
+    if (entero(f?.cj)) almacen = (almacen ?? 0) + f.cj;
+    if (entero(f?.fabrica)) fabrica = (fabrica ?? 0) + f.fabrica;
+    const origen = typeof f?.pais === "string" && f.pais ? f.pais : "?";
+    origenes.set(origen, (origenes.get(origen) ?? 0) + unidades);
+  }
+  return { total, origenes, almacen, fabrica };
+}
+
+// supabase/functions/_compartido/opciones-envio.ts
+function grupoEnvio(v) {
+  const n = (x) => typeof x === "number" && Number.isFinite(x) && x > 0 ? String(Math.round(x * 100) / 100) : null;
+  const peso = n(v?.pesoGramos);
+  if (!peso) return null;
+  return [peso, n(v?.largoMm) ?? "-", n(v?.anchoMm) ?? "-", n(v?.altoMm) ?? "-"].join("|");
+}
+function varianteDe(ficha, id) {
+  if (id === null || id === void 0 || id === "") return null;
+  const lista = Array.isArray(ficha?.variantes) ? ficha.variantes : [];
+  return lista.find((x) => String(x?.vid ?? "") === String(id)) ?? lista.find((x) => String(x?.sku ?? "") === String(id)) ?? null;
+}
+function cotizacionValePara(ficha, idCotizada, variante) {
+  if (!variante) return false;
+  if (idCotizada !== null && idCotizada !== void 0 && (String(idCotizada) === String(variante.vid ?? "") || String(idCotizada) === String(variante.sku ?? ""))) return true;
+  const g = grupoEnvio(variante);
+  const otra = varianteDe(ficha, idCotizada);
+  return g !== null && otra !== null && grupoEnvio(otra) === g;
+}
+function envioExactoDeVariante(ficha, variante, origenes = null) {
+  const salida = {};
+  const anadir = (pais, c) => {
+    if (!/^[A-Z]{2}$/.test(pais)) return;
+    const lista = salida[pais] = salida[pais] ?? [];
+    if (!lista.some((x) => x.origen === c.origen)) lista.push(c);
+  };
+  const porVariante = ficha?.envio?.porVariante ?? {};
+  for (const [vid, porOrigen] of Object.entries(porVariante)) {
+    if (!cotizacionValePara(ficha, vid, variante)) continue;
+    for (const [origen, destinos] of Object.entries(porOrigen ?? {})) {
+      if (origenes && !origenes.has(origen)) continue;
+      for (const [pais, q] of Object.entries(destinos ?? {})) {
+        if (!q || q.error || !Array.isArray(q.opciones) || !q.opciones.length) continue;
+        anadir(pais, { origen, actualizado: q.actualizado ?? null, opciones: q.opciones.map((o) => ({ ...o, origen: o?.origen ?? origen })), cotizadaCon: vid });
+      }
+    }
+  }
+  for (const [origen, destinos] of Object.entries(ficha?.envio?.porOrigen ?? {})) {
+    if (origenes && !origenes.has(origen)) continue;
+    for (const [pais, q] of Object.entries(destinos ?? {})) {
+      if (!q || q.error || !Array.isArray(q.opciones) || !q.opciones.length) continue;
+      if (!cotizacionValePara(ficha, q.variante, variante)) continue;
+      anadir(pais, { origen, actualizado: q.actualizado ?? null, opciones: q.opciones.map((o) => ({ ...o, origen: o?.origen ?? origen })), cotizadaCon: q.variante ?? null });
+    }
+  }
+  return salida;
+}
+
 // supabase/functions/acciones-usuario/index.ts
 var CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -256,6 +327,75 @@ Deno.serve(async (req) => {
       return responder({ ok: false, codigo: "error_interno", error: "AliExpress no respondió a tiempo. No se ha gastado nada de tu cupo; inténtalo de nuevo más tarde." });
     } finally {
       await servicio.rpc("soltar_turno_proveedor", { p_proveedor: proveedor });
+    }
+  }
+  if (accion === "cotizar_envio_variantes") {
+    const itemIdV = String(cuerpo?.itemId ?? "");
+    const { data: itemV } = await servicio.from("CatalogItem").select("id,provider").eq("id", itemIdV).maybeSingle();
+    if (!itemV) return responder({ ok: false, codigo: "producto_no_encontrado", error: "Ese producto ya no está en el catálogo" });
+    const { data: detV } = await servicio.from("CatalogItemDetail").select("ficha").eq("itemId", itemIdV).maybeSingle();
+    const fichaV = detV?.ficha;
+    if (!Array.isArray(fichaV?.variantes) || !fichaV.variantes.length) return responder({ ok: false, codigo: "ficha_incompleta", error: "Primero hay que completar la ficha de este producto." });
+    const paisesV = [...new Set((Array.isArray(cuerpo?.paises) ? cuerpo.paises : []).map((p) => String(p).toUpperCase().slice(0, 2)).map((p) => p === "CU" ? "US" : p))].filter((p) => /^[A-Z]{2}$/.test(p)).slice(0, MAX_PAISES);
+    const idsV = [...new Set((Array.isArray(cuerpo?.variantes) ? cuerpo.variantes : []).map((v) => String(v)))].slice(0, 100);
+    if (!paisesV.length || !idsV.length) return responder({ ok: false, codigo: "datos_invalidos", error: "Indica las variantes y al menos un país" });
+    const esCj = itemV.provider === "CJ_DROPSHIPPING";
+    const frescaV = (c) => c.actualizado !== null && Date.now() - Date.parse(c.actualizado) < 24 * 36e5;
+    const faltan = (ficha) => {
+      const pares = /* @__PURE__ */ new Map();
+      for (const id of idsV) {
+        const v = varianteDe(ficha, id);
+        if (!v?.vid) continue;
+        const origenes = esCj ? new Set([...stockPorOrigen(v, "cj").origenes].filter(([, n]) => n > 0).map(([o]) => o)) : null;
+        if (origenes && !origenes.size) continue;
+        const exacto = envioExactoDeVariante(ficha, v, origenes);
+        for (const pais of paisesV) {
+          if ((exacto[pais] ?? []).some(frescaV)) continue;
+          const clave = `${grupoEnvio(v) ?? `vid:${v.vid}`}|${pais}`;
+          if (!pares.has(clave)) pares.set(clave, { vid: String(v.vid), pais });
+        }
+      }
+      return [...pares.values()];
+    };
+    const pendientes = faltan(fichaV);
+    if (!pendientes.length) return responder({ ok: true, yaAlDia: true, gastado: 0, mensaje: "El envío exacto de esas variantes ya estaba cotizado. No se ha gastado nada de tu cupo" });
+    const cantidadV = pendientes.length;
+    const turnoV = await servicio.rpc("tomar_turno_proveedor", { p_proveedor: itemV.provider, p_segundos: TURNO_SEGUNDOS });
+    if (turnoV.error || turnoV.data !== true) return responder({ ok: false, codigo: "ocupado", error: "Hay otra consulta al proveedor en curso. Espera unos segundos y vuelve a intentarlo (no se ha gastado nada de tu cupo)." });
+    let gastadoV = false;
+    try {
+      if (!sinLimite) {
+        const c = await servicio.rpc("consumir_cuota", { p_user: uid, p_tipo: "COTIZACION_ENVIO", p_cantidad: cantidadV });
+        if (c.error) return responder({ ok: false, codigo: "cuota", error: "No se pudo comprobar tu límite. Inténtalo de nuevo en un momento." });
+        if (!c.data?.permitido) return responder({ ok: false, codigo: "cuota", error: mensajeDeCuota("COTIZACION_ENVIO", c.data), cuota: c.data });
+        gastadoV = true;
+      }
+      const respuesta = await llamarProveedor(itemV.provider, {
+        accion: "envio_variantes",
+        id: itemIdV,
+        vids: [...new Set(pendientes.map((p) => p.vid))],
+        paises: [...new Set(pendientes.map((p) => p.pais))]
+      });
+      const llamadasReales = Number(respuesta?.llamadasACj ?? respuesta?.llamadasAAliExpress ?? 0);
+      if (llamadasReales > 0) await servicio.rpc("sumar_llamadas_proveedor", { p_proveedor: itemV.provider, p_llamadas: llamadasReales, p_rechazos: 0 });
+      const { data: despues } = await servicio.from("CatalogItemDetail").select("ficha").eq("itemId", itemIdV).maybeSingle();
+      const contestadas = respuesta?.ok ? pendientes.filter(({ vid, pais }) => Object.values(despues?.ficha?.envio?.porVariante?.[vid] ?? {}).some((m) => m?.[pais])).length : 0;
+      const sinCobrar = cantidadV - contestadas;
+      if (gastadoV && sinCobrar > 0) await servicio.rpc("devolver_cuota", { p_user: uid, p_tipo: "COTIZACION_ENVIO", p_cantidad: sinCobrar });
+      const quedan = faltan(despues?.ficha ?? fichaV).length;
+      return responder({
+        ...respuestaPublica(respuesta, esAdmin),
+        gastado: gastadoV ? contestadas : 0,
+        ...sinCobrar > 0 ? { devuelto: true } : {},
+        sinEnvio: Array.isArray(respuesta?.sinEnvio) ? respuesta.sinEnvio.slice(0, 20) : [],
+        quedanPorCotizar: quedan
+      });
+    } catch (e) {
+      if (gastadoV) await servicio.rpc("devolver_cuota", { p_user: uid, p_tipo: "COTIZACION_ENVIO", p_cantidad: cantidadV });
+      console.error("acciones-usuario", accion, e?.message);
+      return responder({ ok: false, codigo: "error_interno", error: "El proveedor no respondió a tiempo. No se ha gastado nada de tu cupo; inténtalo de nuevo más tarde." });
+    } finally {
+      await servicio.rpc("soltar_turno_proveedor", { p_proveedor: itemV.provider });
     }
   }
   if (accion !== "completar_ficha" && accion !== "cotizar_envio") return responder({ ok: false, codigo: "accion_desconocida", error: `Acción desconocida: ${accion}` });

@@ -22,8 +22,21 @@ export interface VarianteServidor {
   faltan: string[];
   /** Envío estimado por país (USD) con las cotizaciones reales del proveedor (Cuba incluida si se pudo calcular). */
   enviosPais?: Record<string, number>;
-  /** Países cuyo envío se cotizó con una variante bastante más ligera: para esta el envío real puede ser mayor. */
-  envioAproximadoEn?: string[];
+  /** Identificador de la variante en el proveedor (para cotizar su envío exacto). */
+  vid?: string | null;
+  /** Países que el producto tiene cotizados pero ESTA variante no (otro peso o medidas): se cotizan, nunca se estiman. */
+  envioPorCotizar?: string[];
+}
+
+/** Un método de envío real del proveedor (para que el vendedor elija cuáles ofrece). */
+export interface MetodoEnvio {
+  codigo: string | null;
+  nombre: string;
+  precio_usd: number;
+  gratis: boolean;
+  dias_min: number;
+  dias_max: number;
+  origen: string | null;
 }
 
 export interface Preparacion {
@@ -40,6 +53,8 @@ export interface Preparacion {
   maxVariantes?: number;
   /** Lo que Retador anuncia que admite (envío incluido, finanzas…). */
   capacidades?: Record<string, boolean>;
+  /** Métodos de envío reales por país; `recomendados` = los que compensan (vienen marcados de entrada). */
+  metodosEnvio?: Record<string, { opciones: MetodoEnvio[]; recomendados: string[] }>;
 }
 
 /** Límite de variantes por producto mientras Retador no informe otro. */

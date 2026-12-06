@@ -25,6 +25,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { compararVariantes, vigilarVariantes } from "./cambios.ts";
 import { guardarListado } from "./catalogo-guardar.ts";
+import { envioExactoDeVariante, varianteDe } from "./opciones-envio.ts";
 
 const GATEWAY = "https://api-sg.aliexpress.com/sync";
 const PROVEEDOR = "ALIEXPRESS";
@@ -53,6 +54,29 @@ function numeroONulo(v: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 /** Las listas de AliExpress llegan como lista, como {string:[...]}, como {nombre_dto:[...]} o como texto separado por ; */
+/** Opciones de envío de una respuesta de `aliexpress.ds.freight.query` (precio, plazo, almacén, código y seguimiento). */
+function opcionesEnvioAli(datos: any): any[] {
+  const nodo = datos?.aliexpress_ds_freight_query_response?.result ?? datos?.aliexpress_ds_freight_query_response ?? {};
+  return lista(nodo.delivery_options?.delivery_option_d_t_o ?? nodo.delivery_options).map((o: any) => {
+        // Si AliExpress dice «envío gratis», cuesta 0 aunque traiga otro número (igual que cobra Retador al comprador)
+        const gratisProveedor = o.free_shipping === true || o.free_shipping === "true";
+        const precio = gratisProveedor ? 0 : numeroONulo(o.shipping_fee ?? o.freight_amount?.amount ?? o.shipping_fee_cent);
+        return {
+          nombre: String(o.company ?? o.service_name ?? o.code ?? "Envío AliExpress"),
+          // Código del método (p. ej. CAINIAO_STANDARD): con él se crea el pedido en ese método. Nunca se enseña al comprador.
+          codigo: o.code ? String(o.code) : (o.service_name ? String(o.service_name) : null),
+          seguimiento: o.tracking === true || o.tracking === "true" ? true : o.tracking === false || o.tracking === "false" ? false : null,
+          precio,
+          diasMin: numeroONulo(o.min_delivery_days ?? o.delivery_time_min),
+          diasMax: numeroONulo(o.max_delivery_days ?? o.delivery_time_max ?? o.delivery_date_desc),
+          textoDias: o.delivery_date_desc ?? null,
+          origen: o.ship_from_country ? String(o.ship_from_country).toUpperCase() : null,
+          gratis: gratisProveedor || precio === 0,
+          gratisDesde: o.free_shipping_threshold ?? null, // p. ej. «US $10.00»: envío gratis si el pedido llega a esa cantidad
+        };
+  });
+}
+
 function lista(v: any): any[] {
   if (Array.isArray(v)) return v;
   if (typeof v === "string") return v.split(";").map((x) => x.trim()).filter(Boolean);
@@ -160,7 +184,7 @@ Deno.serve(async (req) => {
   const interna = jwt !== "" && jwt === Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   let uid = "";
   if (interna) {
-    if (accion !== "importar" && accion !== "envio" && accion !== "refrescar" && accion !== "detalle" && accion !== "buscar" && accion !== "buscar_foto") return responder({ ok: false, error: "Esta acción no está permitida por la vía interna" }, 403);
+    if (accion !== "importar" && accion !== "envio" && accion !== "refrescar" && accion !== "detalle" && accion !== "buscar" && accion !== "buscar_foto" && accion !== "envio_variantes") return responder({ ok: false, error: "Esta acción no está permitida por la vía interna" }, 403);
   } else {
     const { data: auth } = await servicio.auth.getUser(jwt);
     uid = auth?.user?.id ?? "";
@@ -897,6 +921,55 @@ Deno.serve(async (req) => {
     return await cerrarOk({ mensaje: `${informe.filter((i) => i.ok).length} de ${informe.length} fichas completadas`, informe });
   }
 
+  /* ───────────────────────── envío EXACTO de variantes concretas (v95) ─────────────────────────
+   * El envío depende del peso y las medidas de la variante: se cotiza con ESA variante (`selectedSkuId`) y se guarda en
+   * `ficha.envio.porVariante[vid][almacén][país]`, sin tocar la cotización del producto. Una variante gemela (mismo peso y
+   * medidas) ya cotizada vale y no se vuelve a pedir. Nunca se estima.
+   */
+  if (accion === "envio_variantes") {
+    const id = String(cuerpo?.id ?? "");
+    const pedidas: string[] = [...new Set<string>((Array.isArray(cuerpo?.vids) ? cuerpo.vids : []).map((v: unknown) => String(v)))].slice(0, 40);
+    const paises: string[] = [...new Set<string>((Array.isArray(cuerpo?.paises) ? cuerpo.paises : []).map((p: unknown) => String(p).toUpperCase().slice(0, 2)))].filter((p) => /^[A-Z]{2}$/.test(p) && p !== "CU").slice(0, 12);
+    if (!id || !pedidas.length || !paises.length) return responder({ ok: false, error: "Indica el artículo, las variantes y los países", ...diagnostico });
+    const { data: det } = await servicio.from("CatalogItemDetail").select("ficha,raw").eq("itemId", id).maybeSingle();
+    const { data: item } = await servicio.from("CatalogItem").select("externalId").eq("id", id).maybeSingle();
+    if (!det || !item || !Array.isArray((det.ficha as any)?.variantes)) return responder({ ok: false, error: "Primero hay que completar la ficha de este artículo", ...diagnostico });
+    const ficha: any = det.ficha;
+    ficha.envio = { ...(ficha.envio ?? {}), porOrigen: { ...(ficha.envio?.porOrigen ?? {}) }, porVariante: { ...(ficha.envio?.porVariante ?? {}) } };
+    const crudo: Record<string, any> = { ...(((det.raw as any)?.envioVariantes) ?? {}) };
+    const fresca = (c: { actualizado: string | null }) => c.actualizado !== null && Date.now() - Date.parse(c.actualizado) < 24 * 3_600_000;
+    const avisos: string[] = [];
+    const sinEnvio: string[] = [];
+    let hechas = 0;
+    let transitorios = 0;
+    for (const idVar of pedidas) {
+      const v = varianteDe(ficha, idVar);
+      if (!v?.vid) { avisos.push(`La variante ${idVar} no está en la ficha`); continue; }
+      for (const pais of paises) {
+        if ((envioExactoDeVariante(ficha, v)[pais] ?? []).some(fresca)) continue; // ya tiene su envío exacto (o el de una gemela)
+        if (hechas >= MAX_COTIZACIONES) { avisos.push(`Se alcanzó el máximo de ${MAX_COTIZACIONES} cotizaciones por vez: vuelve a pedirlo para seguir`); break; }
+        const r = await ali("aliexpress.ds.freight.query", {
+          queryDeliveryReq: JSON.stringify({ productId: String(item.externalId), quantity: "1", shipToCountry: pais, selectedSkuId: String(v.vid), language: "es_ES", currency: MONEDA, locale: "es_ES" }),
+        });
+        hechas += 1;
+        if (!r.ok && /^RED$|call.?limit|frequency|too many|timeout|abort|expire/i.test(`${r.codigo ?? ""} ${r.mensaje}`)) { transitorios += 1; continue; }
+        const opciones = r.ok ? opcionesEnvioAli(r.datos) : [];
+        crudo[`${v.vid}:${pais}`] = r.ok ? r.datos : { error: r.mensaje };
+        const porVid = (ficha.envio.porVariante[String(v.vid)] = { ...(ficha.envio.porVariante[String(v.vid)] ?? {}) });
+        for (const o of Object.keys(porVid)) if (porVid[o]?.[pais]) porVid[o] = { ...porVid[o], [pais]: undefined };
+        if (!opciones.length) { sinEnvio.push(`${v.nombre ?? v.vid} → ${pais}`); porVid.XX = { ...(porVid.XX ?? {}), [pais]: { actualizado: ahoraIso(), opciones: [], error: r.ok ? "AliExpress no ofrece envío de esta variante a ese país" : r.mensaje } }; continue; }
+        const grupos = new Map<string, any[]>();
+        for (const o of opciones) grupos.set(o.origen ?? "XX", [...(grupos.get(o.origen ?? "XX") ?? []), o]);
+        for (const [origen, ops] of grupos) porVid[origen] = { ...(porVid[origen] ?? {}), [pais]: { actualizado: ahoraIso(), opciones: ops } };
+      }
+    }
+    if (hechas > 0 && transitorios === hechas) return responder({ ok: false, error: "AliExpress no respondió a tiempo. Inténtalo de nuevo en unos minutos.", llamadasAAliExpress: hechas });
+    const limpio = JSON.parse(JSON.stringify(ficha)); // quita los países vaciados (undefined)
+    const { error: eEnv } = await servicio.from("CatalogItemDetail").update({ ficha: limpio, raw: { ...((det.raw as any) ?? {}), envioVariantes: crudo } }).eq("itemId", id);
+    if (eEnv) return await fallo(`No se pudo guardar el envío: ${eEnv.message}`);
+    return await cerrarOk({ mensaje: `${hechas} cotizaciones exactas nuevas`, cotizadas: hechas - transitorios, sinEnvio, avisos });
+  }
+
   /* ───────────────────────── envío (por país de destino) ───────────────────────── */
   if (accion === "envio") {
     const id = String((Array.isArray(cuerpo?.ids) ? cuerpo.ids[0] : cuerpo?.id) ?? "");
@@ -942,25 +1015,7 @@ Deno.serve(async (req) => {
         continue;
       }
       crudoEnvio[destino] = r.datos;
-      const nodo = r.datos?.aliexpress_ds_freight_query_response?.result ?? r.datos?.aliexpress_ds_freight_query_response ?? {};
-      const opciones = lista(nodo.delivery_options?.delivery_option_d_t_o ?? nodo.delivery_options).map((o: any) => {
-        // Si AliExpress dice «envío gratis», cuesta 0 aunque traiga otro número (igual que cobra Retador al comprador)
-        const gratisProveedor = o.free_shipping === true || o.free_shipping === "true";
-        const precio = gratisProveedor ? 0 : numeroONulo(o.shipping_fee ?? o.freight_amount?.amount ?? o.shipping_fee_cent);
-        return {
-          nombre: String(o.company ?? o.service_name ?? o.code ?? "Envío AliExpress"),
-          // Código del método (p. ej. CAINIAO_STANDARD): con él se crea el pedido en ese método. Nunca se enseña al comprador.
-          codigo: o.code ? String(o.code) : (o.service_name ? String(o.service_name) : null),
-          seguimiento: o.tracking === true || o.tracking === "true" ? true : o.tracking === false || o.tracking === "false" ? false : null,
-          precio,
-          diasMin: numeroONulo(o.min_delivery_days ?? o.delivery_time_min),
-          diasMax: numeroONulo(o.max_delivery_days ?? o.delivery_time_max ?? o.delivery_date_desc),
-          textoDias: o.delivery_date_desc ?? null,
-          origen: o.ship_from_country ? String(o.ship_from_country).toUpperCase() : null,
-          gratis: gratisProveedor || precio === 0,
-          gratisDesde: o.free_shipping_threshold ?? null, // p. ej. «US $10.00»: envío gratis si el pedido llega a esa cantidad
-        };
-      });
+      const opciones = opcionesEnvioAli(r.datos);
       if (!opciones.length) {
         envio.sinServicio[destino] = { variante: sku?.vid ?? null, actualizado: ahoraIso(), error: sinExistencias ? "AliExpress no tiene existencias de este producto ahora mismo y no ofrece envío" : "AliExpress no devolvió ningún método de envío para este país" };
         for (const o of Object.keys(envio.porOrigen)) delete envio.porOrigen[o][destino];

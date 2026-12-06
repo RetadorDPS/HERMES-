@@ -80,6 +80,54 @@ async function guardarListado(servicio, proveedor, filas) {
   return { nuevos, actualizados: unicas.size - nuevos, conFicha: ligeras.length };
 }
 
+// supabase/functions/_compartido/opciones-envio.ts
+function grupoEnvio(v) {
+  const n = (x) => typeof x === "number" && Number.isFinite(x) && x > 0 ? String(Math.round(x * 100) / 100) : null;
+  const peso = n(v?.pesoGramos);
+  if (!peso) return null;
+  return [peso, n(v?.largoMm) ?? "-", n(v?.anchoMm) ?? "-", n(v?.altoMm) ?? "-"].join("|");
+}
+function varianteDe(ficha, id) {
+  if (id === null || id === void 0 || id === "") return null;
+  const lista2 = Array.isArray(ficha?.variantes) ? ficha.variantes : [];
+  return lista2.find((x) => String(x?.vid ?? "") === String(id)) ?? lista2.find((x) => String(x?.sku ?? "") === String(id)) ?? null;
+}
+function cotizacionValePara(ficha, idCotizada, variante) {
+  if (!variante) return false;
+  if (idCotizada !== null && idCotizada !== void 0 && (String(idCotizada) === String(variante.vid ?? "") || String(idCotizada) === String(variante.sku ?? ""))) return true;
+  const g = grupoEnvio(variante);
+  const otra = varianteDe(ficha, idCotizada);
+  return g !== null && otra !== null && grupoEnvio(otra) === g;
+}
+function envioExactoDeVariante(ficha, variante, origenes = null) {
+  const salida = {};
+  const anadir = (pais, c) => {
+    if (!/^[A-Z]{2}$/.test(pais)) return;
+    const lista2 = salida[pais] = salida[pais] ?? [];
+    if (!lista2.some((x) => x.origen === c.origen)) lista2.push(c);
+  };
+  const porVariante = ficha?.envio?.porVariante ?? {};
+  for (const [vid, porOrigen] of Object.entries(porVariante)) {
+    if (!cotizacionValePara(ficha, vid, variante)) continue;
+    for (const [origen, destinos] of Object.entries(porOrigen ?? {})) {
+      if (origenes && !origenes.has(origen)) continue;
+      for (const [pais, q] of Object.entries(destinos ?? {})) {
+        if (!q || q.error || !Array.isArray(q.opciones) || !q.opciones.length) continue;
+        anadir(pais, { origen, actualizado: q.actualizado ?? null, opciones: q.opciones.map((o) => ({ ...o, origen: o?.origen ?? origen })), cotizadaCon: vid });
+      }
+    }
+  }
+  for (const [origen, destinos] of Object.entries(ficha?.envio?.porOrigen ?? {})) {
+    if (origenes && !origenes.has(origen)) continue;
+    for (const [pais, q] of Object.entries(destinos ?? {})) {
+      if (!q || q.error || !Array.isArray(q.opciones) || !q.opciones.length) continue;
+      if (!cotizacionValePara(ficha, q.variante, variante)) continue;
+      anadir(pais, { origen, actualizado: q.actualizado ?? null, opciones: q.opciones.map((o) => ({ ...o, origen: o?.origen ?? origen })), cotizadaCon: q.variante ?? null });
+    }
+  }
+  return salida;
+}
+
 // supabase/functions/ali-catalogo/index.ts
 var GATEWAY = "https://api-sg.aliexpress.com/sync";
 var PROVEEDOR = "ALIEXPRESS";
@@ -101,6 +149,27 @@ function numeroONulo(v) {
   if (v === null || v === void 0 || v === "") return null;
   const n = Number(String(v).replace(/[^\d.\-]/g, ""));
   return Number.isFinite(n) ? n : null;
+}
+function opcionesEnvioAli(datos) {
+  const nodo = datos?.aliexpress_ds_freight_query_response?.result ?? datos?.aliexpress_ds_freight_query_response ?? {};
+  return lista(nodo.delivery_options?.delivery_option_d_t_o ?? nodo.delivery_options).map((o) => {
+    const gratisProveedor = o.free_shipping === true || o.free_shipping === "true";
+    const precio = gratisProveedor ? 0 : numeroONulo(o.shipping_fee ?? o.freight_amount?.amount ?? o.shipping_fee_cent);
+    return {
+      nombre: String(o.company ?? o.service_name ?? o.code ?? "Envío AliExpress"),
+      // Código del método (p. ej. CAINIAO_STANDARD): con él se crea el pedido en ese método. Nunca se enseña al comprador.
+      codigo: o.code ? String(o.code) : o.service_name ? String(o.service_name) : null,
+      seguimiento: o.tracking === true || o.tracking === "true" ? true : o.tracking === false || o.tracking === "false" ? false : null,
+      precio,
+      diasMin: numeroONulo(o.min_delivery_days ?? o.delivery_time_min),
+      diasMax: numeroONulo(o.max_delivery_days ?? o.delivery_time_max ?? o.delivery_date_desc),
+      textoDias: o.delivery_date_desc ?? null,
+      origen: o.ship_from_country ? String(o.ship_from_country).toUpperCase() : null,
+      gratis: gratisProveedor || precio === 0,
+      gratisDesde: o.free_shipping_threshold ?? null
+      // p. ej. «US $10.00»: envío gratis si el pedido llega a esa cantidad
+    };
+  });
 }
 function lista(v) {
   if (Array.isArray(v)) return v;
@@ -188,7 +257,7 @@ Deno.serve(async (req) => {
   const interna = jwt !== "" && jwt === Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   let uid = "";
   if (interna) {
-    if (accion !== "importar" && accion !== "envio" && accion !== "refrescar" && accion !== "detalle" && accion !== "buscar" && accion !== "buscar_foto") return responder({ ok: false, error: "Esta acción no está permitida por la vía interna" }, 403);
+    if (accion !== "importar" && accion !== "envio" && accion !== "refrescar" && accion !== "detalle" && accion !== "buscar" && accion !== "buscar_foto" && accion !== "envio_variantes") return responder({ ok: false, error: "Esta acción no está permitida por la vía interna" }, 403);
   } else {
     const { data: auth } = await servicio.auth.getUser(jwt);
     uid = auth?.user?.id ?? "";
@@ -853,6 +922,62 @@ Deno.serve(async (req) => {
     }
     return await cerrarOk({ mensaje: `${informe.filter((i) => i.ok).length} de ${informe.length} fichas completadas`, informe });
   }
+  if (accion === "envio_variantes") {
+    const id = String(cuerpo?.id ?? "");
+    const pedidas = [...new Set((Array.isArray(cuerpo?.vids) ? cuerpo.vids : []).map((v) => String(v)))].slice(0, 40);
+    const paises = [...new Set((Array.isArray(cuerpo?.paises) ? cuerpo.paises : []).map((p) => String(p).toUpperCase().slice(0, 2)))].filter((p) => /^[A-Z]{2}$/.test(p) && p !== "CU").slice(0, 12);
+    if (!id || !pedidas.length || !paises.length) return responder({ ok: false, error: "Indica el artículo, las variantes y los países", ...diagnostico });
+    const { data: det } = await servicio.from("CatalogItemDetail").select("ficha,raw").eq("itemId", id).maybeSingle();
+    const { data: item } = await servicio.from("CatalogItem").select("externalId").eq("id", id).maybeSingle();
+    if (!det || !item || !Array.isArray(det.ficha?.variantes)) return responder({ ok: false, error: "Primero hay que completar la ficha de este artículo", ...diagnostico });
+    const ficha = det.ficha;
+    ficha.envio = { ...ficha.envio ?? {}, porOrigen: { ...ficha.envio?.porOrigen ?? {} }, porVariante: { ...ficha.envio?.porVariante ?? {} } };
+    const crudo = { ...det.raw?.envioVariantes ?? {} };
+    const fresca = (c) => c.actualizado !== null && Date.now() - Date.parse(c.actualizado) < 24 * 36e5;
+    const avisos = [];
+    const sinEnvio = [];
+    let hechas = 0;
+    let transitorios = 0;
+    for (const idVar of pedidas) {
+      const v = varianteDe(ficha, idVar);
+      if (!v?.vid) {
+        avisos.push(`La variante ${idVar} no está en la ficha`);
+        continue;
+      }
+      for (const pais of paises) {
+        if ((envioExactoDeVariante(ficha, v)[pais] ?? []).some(fresca)) continue;
+        if (hechas >= MAX_COTIZACIONES) {
+          avisos.push(`Se alcanzó el máximo de ${MAX_COTIZACIONES} cotizaciones por vez: vuelve a pedirlo para seguir`);
+          break;
+        }
+        const r = await ali("aliexpress.ds.freight.query", {
+          queryDeliveryReq: JSON.stringify({ productId: String(item.externalId), quantity: "1", shipToCountry: pais, selectedSkuId: String(v.vid), language: "es_ES", currency: MONEDA, locale: "es_ES" })
+        });
+        hechas += 1;
+        if (!r.ok && /^RED$|call.?limit|frequency|too many|timeout|abort|expire/i.test(`${r.codigo ?? ""} ${r.mensaje}`)) {
+          transitorios += 1;
+          continue;
+        }
+        const opciones = r.ok ? opcionesEnvioAli(r.datos) : [];
+        crudo[`${v.vid}:${pais}`] = r.ok ? r.datos : { error: r.mensaje };
+        const porVid = ficha.envio.porVariante[String(v.vid)] = { ...ficha.envio.porVariante[String(v.vid)] ?? {} };
+        for (const o of Object.keys(porVid)) if (porVid[o]?.[pais]) porVid[o] = { ...porVid[o], [pais]: void 0 };
+        if (!opciones.length) {
+          sinEnvio.push(`${v.nombre ?? v.vid} → ${pais}`);
+          porVid.XX = { ...porVid.XX ?? {}, [pais]: { actualizado: ahoraIso(), opciones: [], error: r.ok ? "AliExpress no ofrece envío de esta variante a ese país" : r.mensaje } };
+          continue;
+        }
+        const grupos = /* @__PURE__ */ new Map();
+        for (const o of opciones) grupos.set(o.origen ?? "XX", [...grupos.get(o.origen ?? "XX") ?? [], o]);
+        for (const [origen, ops] of grupos) porVid[origen] = { ...porVid[origen] ?? {}, [pais]: { actualizado: ahoraIso(), opciones: ops } };
+      }
+    }
+    if (hechas > 0 && transitorios === hechas) return responder({ ok: false, error: "AliExpress no respondió a tiempo. Inténtalo de nuevo en unos minutos.", llamadasAAliExpress: hechas });
+    const limpio = JSON.parse(JSON.stringify(ficha));
+    const { error: eEnv } = await servicio.from("CatalogItemDetail").update({ ficha: limpio, raw: { ...det.raw ?? {}, envioVariantes: crudo } }).eq("itemId", id);
+    if (eEnv) return await fallo(`No se pudo guardar el envío: ${eEnv.message}`);
+    return await cerrarOk({ mensaje: `${hechas} cotizaciones exactas nuevas`, cotizadas: hechas - transitorios, sinEnvio, avisos });
+  }
   if (accion === "envio") {
     const id = String((Array.isArray(cuerpo?.ids) ? cuerpo.ids[0] : cuerpo?.id) ?? "");
     if (!id) return responder({ ok: false, error: "Indica el artículo", ...diagnostico });
@@ -894,25 +1019,7 @@ Deno.serve(async (req) => {
         continue;
       }
       crudoEnvio[destino] = r.datos;
-      const nodo = r.datos?.aliexpress_ds_freight_query_response?.result ?? r.datos?.aliexpress_ds_freight_query_response ?? {};
-      const opciones = lista(nodo.delivery_options?.delivery_option_d_t_o ?? nodo.delivery_options).map((o) => {
-        const gratisProveedor = o.free_shipping === true || o.free_shipping === "true";
-        const precio = gratisProveedor ? 0 : numeroONulo(o.shipping_fee ?? o.freight_amount?.amount ?? o.shipping_fee_cent);
-        return {
-          nombre: String(o.company ?? o.service_name ?? o.code ?? "Envío AliExpress"),
-          // Código del método (p. ej. CAINIAO_STANDARD): con él se crea el pedido en ese método. Nunca se enseña al comprador.
-          codigo: o.code ? String(o.code) : o.service_name ? String(o.service_name) : null,
-          seguimiento: o.tracking === true || o.tracking === "true" ? true : o.tracking === false || o.tracking === "false" ? false : null,
-          precio,
-          diasMin: numeroONulo(o.min_delivery_days ?? o.delivery_time_min),
-          diasMax: numeroONulo(o.max_delivery_days ?? o.delivery_time_max ?? o.delivery_date_desc),
-          textoDias: o.delivery_date_desc ?? null,
-          origen: o.ship_from_country ? String(o.ship_from_country).toUpperCase() : null,
-          gratis: gratisProveedor || precio === 0,
-          gratisDesde: o.free_shipping_threshold ?? null
-          // p. ej. «US $10.00»: envío gratis si el pedido llega a esa cantidad
-        };
-      });
+      const opciones = opcionesEnvioAli(r.datos);
       if (!opciones.length) {
         envio.sinServicio[destino] = { variante: sku?.vid ?? null, actualizado: ahoraIso(), error: sinExistencias ? "AliExpress no tiene existencias de este producto ahora mismo y no ofrece envío" : "AliExpress no devolvió ningún método de envío para este país" };
         for (const o of Object.keys(envio.porOrigen)) delete envio.porOrigen[o][destino];

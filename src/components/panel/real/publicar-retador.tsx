@@ -17,7 +17,8 @@ import { Input, Textarea } from '@/components/ui/input';
 import { DEFAULT_RULE } from '@/lib/pricing';
 import { reglaPredeterminada } from '@/lib/real/datos';
 import { ErrorTiendaRetador, llamarTienda, obtenerTiendaRetador, type CategoriaRetador, type TiendaRetador } from '@/lib/real/retador';
-import { esContratoV13, liquidacion, liquidacionEnvioIncluido, precioMinimoEnvioIncluido, precioMinimoSinPerdida } from '@/lib/retador/precios';
+import { esContratoV13, liquidacion, liquidacionEnvioIncluido, precioConEnvioSumado, precioMinimoSinPerdida } from '@/lib/retador/precios';
+import { supabase } from '@/lib/supabase/cliente';
 import { sugerirCategoria } from '@/lib/retador/sugerir-categoria';
 import { descripcionInicial, tituloLimpio, maximoVariantes, MOTIVO_SIN_SKU, MOTIVO_SKU, preciosIniciales, revisarVariantes, type Preparacion, type VarianteServidor } from '@/lib/retador/plan-publicacion';
 import { cn } from '@/lib/utils';
@@ -44,8 +45,12 @@ export function PublicarEnRetador({ itemId, titulo, categoriaProveedor, onClose 
   const [fotos, setFotos] = useState<string[]>([]);
   // Por defecto el precio sigue la regla del vendedor cuando cambie el coste del proveedor (se puede quitar)
   const [precioAuto, setPrecioAuto] = useState(true);
-  // Contrato 1.8: países donde el envío va incluido en el precio (el comprador de ese país no paga envío aparte)
+  // Envío gratis = sumar el envío EXACTO al precio en los países marcados (el comprador ve «Envío gratis»; tu ganancia no cambia)
   const [paisesIncluido, setPaisesIncluido] = useState<string[]>([]);
+  // Métodos de envío que ofreces por país (códigos). Sin tocar nada: los que compensan; el más barato va siempre
+  const [metodos, setMetodos] = useState<Record<string, string[]>>({});
+  const [recarga, setRecarga] = useState(0);
+  const [cotizando, setCotizando] = useState<string | null>(null);
 
   useEffect(() => {
     let vivo = true;
@@ -61,8 +66,15 @@ export function PublicarEnRetador({ itemId, titulo, categoriaProveedor, onClose 
         p.variantes = revisarVariantes(p.variantes);
         setPrep(p);
         const { precios: iniciales, elegidas: marcadas } = preciosIniciales(p, regla ?? DEFAULT_RULE);
-        setPrecios(iniciales);
-        setElegidas(marcadas);
+        setPrecios((x) => (recarga > 0 ? { ...iniciales, ...x } : iniciales));
+        setElegidas((x) => (recarga > 0 ? { ...marcadas, ...x } : marcadas));
+        const porDefecto = Object.fromEntries(Object.entries(p.metodosEnvio ?? {}).map(([pais, m]) => [pais, m.recomendados]));
+        setMetodos((x) => (recarga > 0 ? { ...porDefecto, ...x } : porDefecto));
+        if (recarga > 0) {
+          // Tras cotizar el envío exacto se vuelven a leer los datos sin perder lo que ya habías elegido
+          setCargando(false);
+          return;
+        }
         setTituloEdit(tituloLimpio(p.contenido.titulo));
         // Retador exige una descripción de texto de 1 a 5000 caracteres: si el proveedor no trae ninguna, se parte del título (dato real) y se avisa
         const desc = descripcionInicial(p.contenido);
@@ -81,7 +93,7 @@ export function PublicarEnRetador({ itemId, titulo, categoriaProveedor, onClose 
     return () => {
       vivo = false;
     };
-  }, [itemId]);
+  }, [itemId, recarga]);
 
   const categoria = prep?.categorias.find((c) => c.cat === cat);
   // Sugerencia (nunca se aplica sola): la categoría más cercana de Retador según la del proveedor y el título
@@ -135,19 +147,59 @@ export function PublicarEnRetador({ itemId, titulo, categoriaProveedor, onClose 
     for (const v of marcadas) for (const k of Object.keys(v.enviosPais ?? {})) todos.add(k);
     return [...todos].sort((a, b) => (a === 'CU' ? -1 : b === 'CU' ? 1 : nombrePais(a).localeCompare(nombrePais(b), 'es')));
   }, [marcadas]);
-  /** Con el envío incluido: lo que queda en cada variante y país elegidos (null = no hay envío cotizado a ese país). */
-  const conIncluido = (v: VarianteServidor, pais: string) => {
+  /**
+   * Envío gratis = SUMAR EL ENVÍO AL PRECIO. Con el envío EXACTO de esta variante (el más caro de los países marcados, para que en
+   * todos quede cubierto) el precio publicado sube lo justo para que te quede lo mismo. Misma cuenta que el servidor.
+   */
+  const conEnvioSumado = (v: VarianteServidor) => {
     const precio = Number(precios[v.sku]);
-    const envio = v.enviosPais?.[pais];
-    if (!prep?.tarifas || !v.coste || typeof envio !== 'number' || !Number.isFinite(precio) || precio <= 0) return null;
-    const l = liquidacionEnvioIncluido(precio, v.coste.producto, envio, prep.tarifas);
-    return { ...l, minimo: precioMinimoEnvioIncluido(v.coste.producto, envio, prep.tarifas, precioMinimoSinPerdida(v.coste.total, prep.tarifas, v.coste.producto)) };
+    if (!prep?.tarifas || !v.coste || !paisesIncluido.length || !Number.isFinite(precio) || precio <= 0) return null;
+    let peor: { envio: number; pais: string } | null = null;
+    for (const pais of paisesIncluido) {
+      const e = v.enviosPais?.[pais];
+      if (typeof e !== 'number') return { falta: pais };
+      if (!peor || e > peor.envio) peor = { envio: e, pais };
+    }
+    const r = precioConEnvioSumado(precio, v.coste.producto, peor!.envio, prep.tarifas);
+    const porPais = paisesIncluido.map((pais) => ({ pais, envio: v.enviosPais![pais], neto: liquidacionEnvioIncluido(r.precio, v.coste!.producto, v.enviosPais![pais], prep.tarifas!).neto }));
+    return { publicado: r.precio, envio: peor!.envio, paisEnvio: peor!.pais, neto: r.neto, porPais };
   };
   const paisesSinEnvio = paisesIncluido.filter((pais) => marcadas.some((v) => typeof v.enviosPais?.[pais] !== 'number'));
-  const paisesConPerdida = paisesIncluido.filter((pais) => marcadas.some((v) => {
-    const c = conIncluido(v, pais);
-    return c !== null && c.neto < 0;
-  }));
+  /** Variantes que necesitan su envío EXACTO (a EE. UU. para poder publicarse, o a los países con envío gratis). */
+  const porCotizar = useMemo(() => {
+    if (!prep) return [] as { vid: string; paises: string[] }[];
+    const salida: { vid: string; paises: string[] }[] = [];
+    for (const v of prep.variantes) {
+      if (!v.vid || v.stock === 0) continue;
+      const faltaUS = !v.coste && v.faltan.some((f) => f.includes('envío exacto'));
+      const faltanGratis = elegidas[v.sku] ? paisesIncluido.filter((p) => typeof v.enviosPais?.[p] !== 'number' && p !== 'CU') : [];
+      const paises = [...new Set([...(faltaUS ? ['US'] : []), ...faltanGratis, ...(paisesIncluido.includes('CU') && elegidas[v.sku] && typeof v.enviosPais?.CU !== 'number' ? ['US'] : [])])];
+      if (paises.length) salida.push({ vid: v.vid, paises });
+    }
+    return salida;
+  }, [prep, elegidas, paisesIncluido]);
+
+  async function cotizarExacto() {
+    if (!porCotizar.length) return;
+    setCotizando('Cotizando el envío exacto de cada variante con el proveedor…');
+    setError(null);
+    try {
+      const { data, error: e } = await supabase().functions.invoke('acciones-usuario', {
+        body: { accion: 'cotizar_envio_variantes', itemId, variantes: porCotizar.map((x) => x.vid), paises: [...new Set(porCotizar.flatMap((x) => x.paises))] },
+      });
+      if (e || !data?.ok) {
+        let msg = data?.error as string | undefined;
+        const ctx = (e as { context?: Response } | null)?.context;
+        if (!msg && ctx && typeof ctx.json === 'function') msg = (await ctx.json().catch(() => null))?.error;
+        throw new Error(msg ?? 'No se pudo cotizar el envío. Inténtalo de nuevo en un momento.');
+      }
+      setCotizando(null);
+      setRecarga((n) => n + 1);
+    } catch (err) {
+      setCotizando(null);
+      setError((err as Error).message);
+    }
+  }
 
   const perdidas = marcadas.filter((v) => {
     const c = cuentas.get(v.sku);
@@ -160,8 +212,7 @@ export function PublicarEnRetador({ itemId, titulo, categoriaProveedor, onClose 
   if (marcadas.length > maxVariantes) problemas.push(`Has elegido ${marcadas.length} variantes y Retador admite ${maxVariantes} como máximo: quita ${marcadas.length - maxVariantes}.`);
   if (sinPrecio.length) problemas.push('Pon un precio válido a todas las variantes elegidas.');
   if (perdidas.length) problemas.push('Hay variantes por debajo del precio mínimo o con las que perderías dinero. Sube el precio al mínimo que se indica.');
-  if (paisesSinEnvio.length) problemas.push(`No hay envío cotizado a ${paisesSinEnvio.map(nombrePais).join(', ')} en alguna variante elegida: cotízalo en la ficha o quita ese país del envío gratis.`);
-  if (paisesConPerdida.length) problemas.push(`Con el envío gratis a ${paisesConPerdida.map(nombrePais).join(', ')} perderías dinero en alguna variante: sube el precio o quita ese país.`);
+  if (paisesSinEnvio.length) problemas.push(`Falta el envío exacto a ${paisesSinEnvio.map(nombrePais).join(', ')} de alguna variante elegida: pulsa «Cotizar el envío exacto» o quita ese país del envío gratis.`);
   if (!cat || !subcat) problemas.push('Elige categoría y subcategoría.');
   if (!tituloEdit.trim()) problemas.push('Escribe el título.');
   if (tituloEdit.length > 150) problemas.push('El título pasa de 150 caracteres.');
@@ -209,8 +260,9 @@ export function PublicarEnRetador({ itemId, titulo, categoriaProveedor, onClose 
         itemId,
         cat,
         subcat,
-        precioAuto,
-        ...(admiteEnvioIncluido && paisesIncluido.length ? { envioIncluido: paisesIncluido } : {}),
+        precioAuto: precioAuto && !paisesIncluido.length,
+        ...(admiteEnvioIncluido && paisesIncluido.length ? { envioIncluido: paisesIncluido, sumarEnvio: true } : {}),
+        metodosEnvio: metodos,
         variantes: marcadas.map((v) => ({ sku: v.sku, precioVentaUsd: Number(precios[v.sku]) })),
         contenido: { titulo: tituloEdit.trim(), descripcion: descripcion.trim(), imagenes: fotos },
       });
@@ -307,11 +359,11 @@ export function PublicarEnRetador({ itemId, titulo, categoriaProveedor, onClose 
                   {admiteEnvioIncluido ? (
                     <div className="space-y-1.5 border-t border-white/[0.07] pt-2">
                       <p>
-                        <b>Envío gratis para el comprador</b> (opcional, por país). En los países que marques tu comprador ve «Envío gratis» y no paga envío aparte; el envío lo pagas tú de tu ganancia, y aquí ves cuánto te queda con él descontado.
-                        Recomendado: uno o pocos países.
+                        <b>Envío gratis para el comprador</b> (opcional, por país). Se <b>suma el envío exacto</b> de cada variante al precio del producto y tu comprador ve «Envío gratis».
+                        Tu ganancia no cambia: el envío lo paga el precio, no tú. Si marcas varios países se suma el envío más caro de ellos, para que en todos quede cubierto.
                       </p>
                       {paisesConEnvio.length === 0 ? (
-                        <p className="text-muted-foreground">Las variantes elegidas todavía no tienen envío cotizado. Cotízalo en la ficha para poder incluirlo.</p>
+                        <p className="text-muted-foreground">Las variantes elegidas todavía no tienen envío cotizado. Cotízalo en la ficha para poder darlo gratis.</p>
                       ) : (
                         <div className="flex flex-wrap gap-x-3 gap-y-1.5">
                           {paisesConEnvio.map((pais) => (
@@ -336,6 +388,65 @@ export function PublicarEnRetador({ itemId, titulo, categoriaProveedor, onClose 
                     </label>
                   )}
                 </div>
+                {/* Envío EXACTO por variante: nunca se estima con el de otra variante */}
+                {porCotizar.length > 0 && (
+                  <div className="space-y-1.5 rounded-lg border border-amber-400/30 bg-amber-400/[0.06] p-2.5 text-[12px]">
+                    <p>
+                      <b>{porCotizar.length === 1 ? '1 variante necesita' : `${porCotizar.length} variantes necesitan`} su envío exacto</b> (pesan o miden distinto de la que se cotizó). Se cotiza con el
+                      proveedor variante por variante; las del mismo peso y medidas cuentan como una. Gasta de tus cotizaciones de envío del plan.
+                    </p>
+                    <Button size="sm" variant="outline" onClick={cotizarExacto} disabled={cotizando !== null}>
+                      {cotizando ? <Loader2 className="size-4 animate-spin" /> : null} Cotizar el envío exacto
+                    </Button>
+                    {cotizando && <p className="text-muted-foreground">{cotizando}</p>}
+                  </div>
+                )}
+
+                {/* Métodos de envío que se ofrecen al comprador */}
+                {prep.metodosEnvio && Object.keys(prep.metodosEnvio).length > 0 && (
+                  <details className="rounded-lg border border-white/10 bg-white/[0.03] p-2.5 text-[12px]" open={paisesIncluido.length > 0}>
+                    <summary className="cursor-pointer font-medium">
+                      Métodos de envío que ofreces <span className="font-normal text-muted-foreground">(ya vienen elegidos; no tienes que tocar nada)</span>
+                    </summary>
+                    <p className="mt-1.5 text-muted-foreground">
+                      Tu comprador ve de entrada el más barato y puede elegir uno más rápido pagando la diferencia. Marcamos los que compensan (llegan de media al menos un día antes).
+                      Los precios son los del proveedor para la variante cotizada; en cada variante se usa su envío exacto.
+                    </p>
+                    <div className="mt-2 space-y-2">
+                      {Object.entries(prep.metodosEnvio)
+                        .sort(([a], [b]) => (a === 'US' ? -1 : b === 'US' ? 1 : paisesIncluido.includes(a) && !paisesIncluido.includes(b) ? -1 : paisesIncluido.includes(b) && !paisesIncluido.includes(a) ? 1 : nombrePais(a).localeCompare(nombrePais(b), 'es')))
+                        .map(([pais, m]) => (
+                          <div key={pais}>
+                            <p className="font-medium">{nombrePais(pais)}</p>
+                            <ul className="mt-1 space-y-1">
+                              {m.opciones.map((o, i) => {
+                                const fijo = i === 0;
+                                const marcado = fijo || (o.codigo !== null && (metodos[pais] ?? []).includes(o.codigo));
+                                return (
+                                  <li key={`${o.codigo ?? o.nombre}-${i}`}>
+                                    <label className={cn('flex flex-wrap items-center gap-x-2 gap-y-0.5', !fijo && !o.codigo && 'opacity-60')}>
+                                      <input
+                                        type="checkbox"
+                                        checked={marcado}
+                                        disabled={fijo || !o.codigo}
+                                        onChange={(e) => setMetodos((x) => ({ ...x, [pais]: e.target.checked ? [...new Set([...(x[pais] ?? []), o.codigo!])] : (x[pais] ?? []).filter((c) => c !== o.codigo) }))}
+                                      />
+                                      <span className="font-medium">{o.nombre}</span>
+                                      <span className="tabular-nums">{o.gratis ? 'Gratis' : usd(o.precio_usd)} · {o.dias_min === o.dias_max ? `${o.dias_min} días` : `${o.dias_min}-${o.dias_max} días`}</span>
+                                      {fijo && <Badge variant="success">el más barato: siempre se ofrece</Badge>}
+                                      {!fijo && o.codigo && m.recomendados.includes(o.codigo) && <Badge variant="info">recomendado</Badge>}
+                                      {!fijo && !o.codigo && <span className="text-muted-foreground">(vuelve a cotizar el envío para poder ofrecerlo)</span>}
+                                    </label>
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          </div>
+                        ))}
+                    </div>
+                  </details>
+                )}
+
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
                   <span className={cn(marcadas.length > maxVariantes ? 'font-medium text-rose-300' : 'text-muted-foreground')}>
                     Elegidas: <b>{marcadas.length}</b> de {prep.variantes.length}
@@ -402,7 +513,7 @@ export function PublicarEnRetador({ itemId, titulo, categoriaProveedor, onClose 
                                     </>
                                   ) : (
                                     <>
-                                      Producto <b className="text-foreground">{usd(v.coste.producto)}</b> · envío estimado {usd(Math.round((v.coste.envioHub + v.coste.hubCuba) * 100) / 100)} (lo paga el comprador)
+                                      Producto <b className="text-foreground">{usd(v.coste.producto)}</b> · envío de esta variante a EE. UU. {usd(v.coste.envioHub)} (lo paga el comprador)
                                     </>
                                   )}
                                 </span>
@@ -420,7 +531,7 @@ export function PublicarEnRetador({ itemId, titulo, categoriaProveedor, onClose 
                           {activa && v.coste && (
                             <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 pl-6">
                               <label className="flex items-center gap-1.5">
-                                Precio
+                                {paisesIncluido.length ? 'Precio del producto' : 'Precio'}
                                 <Input
                                   inputMode="decimal"
                                   className="h-8 w-24"
@@ -444,29 +555,25 @@ export function PublicarEnRetador({ itemId, titulo, categoriaProveedor, onClose 
                             <div className="mt-2 space-y-1.5 pl-6">
                               {c.envio > 0 && (
                                 <p className="text-muted-foreground">
-                                  Tu comprador verá en Retador: <b className="text-foreground">{usd(c.totalComprador)}</b> a pagar ({usd(c.precio)} del producto + {usd(c.envio)} de envío estimado{v.envioAproximadoEn?.includes('US') ? ', aproximado: se cotizó con una variante más ligera' : ''}).
+                                  Sin envío gratis, tu comprador paga el producto y aparte el envío del método que elija (el más barato viene marcado).
                                 </p>
                               )}
-                              {admiteEnvioIncluido &&
-                                paisesIncluido.map((pais) => {
-                                  const ci = conIncluido(v, pais);
-                                  if (!ci) return (
-                                    <p key={pais} className="text-rose-300">
-                                      Sin envío cotizado a {nombrePais(pais)}: no se puede incluir.
+                              {admiteEnvioIncluido && paisesIncluido.length > 0 && (() => {
+                                const sum = conEnvioSumado(v);
+                                if (!sum) return null;
+                                if ('falta' in sum) return (
+                                  <p className="text-amber-300">Falta el envío exacto de esta variante a {nombrePais(sum.falta as string)}: pulsa «Cotizar el envío exacto».</p>
+                                );
+                                return (
+                                  <div className="rounded-md border border-emerald-400/25 bg-emerald-400/[0.06] p-2 text-emerald-200">
+                                    <p>
+                                      Producto {usd(c.precio)} + envío exacto {usd(sum.envio)} ({nombrePais(sum.paisEnvio)}){sum.publicado - c.precio - sum.envio > 0.004 ? ` + ${usd(Math.round((sum.publicado - c.precio - sum.envio) * 100) / 100)} de pasarela de lo sumado` : ''} ={' '}
+                                      <b className="text-foreground">precio publicado {usd(sum.publicado)}</b>. El comprador ve «Envío gratis».
                                     </p>
-                                  );
-                                  return (
-                                    <p key={pais} className={ci.neto < 0 ? 'text-rose-300' : 'text-emerald-300'}>
-                                      Con envío gratis a {nombrePais(pais)} (te cuesta {usd(ci.envio)}): te quedan <b>{usd(ci.neto)}</b>
-                                      {ci.neto < 0 ? ` · perderías dinero; precio mínimo ${usd(ci.minimo)}` : ` · precio mínimo ${usd(ci.minimo)}`}
-                                      {v.envioAproximadoEn?.includes(pais) && (
-                                        <span className="block text-amber-300">
-                                          Aproximado: el envío se cotizó con una variante más ligera y esta puede costar más. Si no alcanza, Retador cobra el envío al comprador en vez de darlo gratis (tú nunca pierdes).
-                                        </span>
-                                      )}
-                                    </p>
-                                  );
-                                })}
+                                    <p>Te quedan <b>{usd(sum.neto)}</b>{sum.porPais.length > 1 ? ` en ${nombrePais(sum.paisEnvio)}; ${sum.porPais.filter((x) => x.pais !== sum.paisEnvio).map((x) => `${usd(x.neto)} en ${nombrePais(x.pais)}`).join(', ')} (su envío cuesta menos)` : ''}: lo mismo que sin envío gratis.</p>
+                                  </div>
+                                );
+                              })()}
                               <details className="text-muted-foreground">
                                 <summary className="cursor-pointer text-indigo-300">Ver la cuenta completa</summary>
                                 <ul className="mt-1 space-y-0.5">
@@ -619,9 +726,10 @@ export function PublicarEnRetador({ itemId, titulo, categoriaProveedor, onClose 
           {problemas.length > 0 && prep && !hecho && !prep.yaPublicado && <p className="text-[11px] text-amber-300">{problemas[0]}</p>}
           {prep && !hecho && !prep.yaPublicado && (
             <label className="flex items-start gap-2 text-[12px]">
-              <input type="checkbox" className="mt-0.5 size-3.5 accent-indigo-500" checked={precioAuto} onChange={(e) => setPrecioAuto(e.target.checked)} />
+              <input type="checkbox" className="mt-0.5 size-3.5 accent-indigo-500" checked={precioAuto && !paisesIncluido.length} disabled={paisesIncluido.length > 0} onChange={(e) => setPrecioAuto(e.target.checked)} />
               <span>
                 <strong>Precio automático:</strong> cuando cambie el coste del proveedor, mi precio sube o baja solo con mi regla de precios (con frenos para que no baile; lo puedes apagar cuando quieras).
+                {paisesIncluido.length > 0 && <span className="block text-muted-foreground">Con el envío gratis sumado al precio todavía no se puede usar: quítalo si prefieres el precio automático.</span>}
               </span>
             </label>
           )}

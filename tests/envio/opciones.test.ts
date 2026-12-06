@@ -76,15 +76,48 @@ test('hacia Retador: sin la capacidad no viajan opciones (igual que antes); con 
   assert.ok(!JSON.stringify(con).includes('AliExpress'), 'el nombre logístico del proveedor no viaja a Retador');
 });
 
-import { paisesConEnvioAproximado } from '../../supabase/functions/_compartido/opciones-envio';
+import { envioExactoDeVariante, enviosExactosDeVariante, grupoEnvio, metodosOfrecidos } from '../../supabase/functions/_compartido/opciones-envio';
+import { precioConEnvioSumado, liquidacion, liquidacionEnvioIncluido } from '../../supabase/functions/_compartido/retador-costes';
 
-test('envío aproximado: una variante que pesa más de un 20 % que la cotizada lo dice (y Cuba sigue a EE. UU.)', () => {
-  const ficha = {
-    variantes: [{ vid: 'A', pesoGramos: 727 }, { vid: 'B', pesoGramos: 1500 }],
-    envio: { porOrigen: { CN: { US: { variante: 'A', opciones: [{ precio: 5, diasMin: 5, diasMax: 9 }] }, ES: { variante: 'B', opciones: [{ precio: 9, diasMin: 7, diasMax: 12 }] } } } },
-  };
-  assert.deepEqual(paisesConEnvioAproximado(ficha, 1500), ['CU', 'US']); // EE. UU. se cotizó con la de 727 g
-  assert.deepEqual(paisesConEnvioAproximado(ficha, 800), []); // +10 %: vale
-  assert.deepEqual(paisesConEnvioAproximado(ficha, null), []); // sin peso no se marca
-  assert.deepEqual(paisesConEnvioAproximado(ficha, 1500, new Set(['US'])), []); // otro almacén
+// Licuadora real de CJ: variantes de pesos distintos; el producto se cotizó con la de 727 g
+const fichaPesos = {
+  variantes: [
+    { vid: 'A', sku: 'SKU-A', pesoGramos: 727, largoMm: 100, anchoMm: 100, altoMm: 200 },
+    { vid: 'A2', sku: 'SKU-A2', pesoGramos: 727, largoMm: 100, anchoMm: 100, altoMm: 200 }, // gemela de A (otro color)
+    { vid: 'B', sku: 'SKU-B', pesoGramos: 1500, largoMm: 100, anchoMm: 100, altoMm: 200 },
+  ],
+  envio: {
+    porOrigen: { CN: { US: { variante: 'A', actualizado: '2026-12-06T00:00:00Z', opciones: [{ nombre: 'CJPacket Ordinary', precio: 9.78, diasMin: 7, diasMax: 12 }] } } },
+    porVariante: { B: { CN: { US: { actualizado: '2026-12-06T01:00:00Z', opciones: [{ nombre: 'CJPacket Ordinary', precio: 14.1, diasMin: 7, diasMax: 12 }] } } } },
+  },
+};
+
+test('envío EXACTO: cada variante usa su cotización o la de una gemela (mismo peso y medidas); nunca la de otra', () => {
+  assert.equal(grupoEnvio(fichaPesos.variantes[0]), grupoEnvio(fichaPesos.variantes[1]));
+  assert.deepEqual(enviosExactosDeVariante(fichaPesos, fichaPesos.variantes[0]).porPais, { US: 9.78 });
+  assert.deepEqual(enviosExactosDeVariante(fichaPesos, fichaPesos.variantes[1]).porPais, { US: 9.78 }); // gemela
+  assert.deepEqual(enviosExactosDeVariante(fichaPesos, fichaPesos.variantes[2]).porPais, { US: 14.1 }); // la suya
+  const sinSuya = { ...fichaPesos, envio: { porOrigen: fichaPesos.envio.porOrigen } };
+  assert.deepEqual(enviosExactosDeVariante(sinSuya, fichaPesos.variantes[2]), { porPais: {}, porCotizar: ['US'] }); // por cotizar, sin inventar
+  assert.equal(envioExactoDeVariante(sinSuya, { vid: 'X' }).US, undefined); // sin peso: solo su propia cotización vale
+});
+
+test('métodos ofrecidos: sin tocar nada, los que compensan; el más barato siempre va aunque el vendedor no lo marque', () => {
+  const pred = metodosOfrecidos(cjUS, 'cj', null).map((o) => o.codigo);
+  assert.deepEqual(pred, ['LuWei Ordinary US', 'CJPacket Ordinary', 'YunExpress Ordinary']);
+  const elegidos = metodosOfrecidos(cjUS, 'cj', ['DHL Official']);
+  assert.deepEqual(elegidos.map((o) => [o.codigo, o.predeterminada]), [['LuWei Ordinary US', true], ['DHL Official', false]]);
+});
+
+const tarifas = { hubUsdPorLibra: 1.99, diasHubCuba: [8, 15] as [number, number], comisionPctGanancia: 15, pasarelaPct: 4.4, pasarelaFijaUsd: 0.3, pasarelaACargo: 'vendedor' as const, gananciaMinimaRetadorUsd: 1 };
+
+test('envío gratis = sumar el envío EXACTO al precio: al vendedor le queda lo mismo (compensando la pasarela)', () => {
+  const r = precioConEnvioSumado(18.99, 13.54, 9.78, tarifas);
+  const sinEnvio = liquidacion(18.99, 13.54, tarifas, 13.54).neto;
+  assert.equal(r.netoSinEnvio, sinEnvio);
+  assert.ok(r.neto >= sinEnvio, 'nunca gana menos');
+  assert.ok(liquidacionEnvioIncluido(r.precio - 0.01, 13.54, 9.78, tarifas).neto < sinEnvio, 'es el precio más bajo que lo consigue');
+  assert.ok(r.precio > 18.99 + 9.78, 'con la pasarela a cargo del vendedor, se compensa también la pasarela de lo sumado');
+  const sinPasarela = precioConEnvioSumado(18.99, 13.54, 9.78, { ...tarifas, pasarelaACargo: 'retador' as const });
+  assert.equal(sinPasarela.precio, 28.77); // 18,99 + 9,78 exactos
 });

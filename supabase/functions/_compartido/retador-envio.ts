@@ -12,7 +12,7 @@
  *    como mucho 3), con etiqueta neutra y el `codigo` del proveedor para pedir con ese método. Nunca el nombre logístico.
  */
 import { precioDeOpcion } from "./retador-stock.ts";
-import { opcionesQueCompensan } from "./opciones-envio.ts";
+import { metodosOfrecidos } from "./opciones-envio.ts";
 
 export interface DestinoEnvio {
   pais: string;
@@ -68,7 +68,7 @@ function diasValidos(o: any): [number, number] | null {
 export function envioParaRetador(
   ficha: any,
   origenesConStock: Set<string> | null,
-  opciones: { conOpciones?: boolean; proveedor?: "cj" | "aliexpress" } = {},
+  opciones: { conOpciones?: boolean; proveedor?: "cj" | "aliexpress"; elegidos?: Record<string, string[]> | null } = {},
 ): EnvioParaRetador | null {
   if (origenesConStock && origenesConStock.size === 0) return null;
   const porOrigen = ficha?.envio?.porOrigen ?? {};
@@ -101,7 +101,8 @@ export function envioParaRetador(
     const m = mejores.get(pais)!;
     const destino: DestinoEnvio = { pais, dias_min: m.min, dias_max: m.max, precio_usd: m.precio, gratis: m.gratis };
     if (opciones.conOpciones) {
-      const lista = opcionesQueCompensan(todasPorPais.get(pais) ?? [], opciones.proveedor ?? null);
+      // Los que ofrece el vendedor (sin tocar nada, los que compensan); el más barato va siempre
+      const lista = metodosOfrecidos(todasPorPais.get(pais) ?? [], opciones.proveedor ?? null, opciones.elegidos ? (opciones.elegidos[pais] ?? []) : null);
       if (lista.length) {
         destino.opciones = lista.map((o) => ({
           codigo: o.codigo, etiqueta: o.etiqueta, precio_usd: o.precio_usd, gratis: o.gratis, dias_min: o.dias_min, dias_max: o.dias_max,

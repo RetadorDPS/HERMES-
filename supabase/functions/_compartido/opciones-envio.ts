@@ -122,31 +122,136 @@ export function noCompensa(o: any, todas: any[]): boolean {
   });
 }
 
-/** Margen de peso a partir del cual un envío cotizado con otra variante ya no vale para esta: +20 %. */
-export const MARGEN_PESO_COTIZADO = 1.2;
+/**
+ * ENVÍO EXACTO POR VARIANTE (v95, decisión de Daniel: «nada de aproximado»).
+ * El proveedor calcula el envío con el peso y las medidas de la variante. Por eso el envío de una variante es EXACTO solo si se
+ * cotizó con ella misma o con otra variante del MISMO peso y las MISMAS medidas. Si no hay ninguna cotización así, ese país queda
+ * «por cotizar» para esa variante (nunca se toma el de otra variante ni se estima).
+ * Dónde se guarda: `ficha.envio.porOrigen[origen][pais]` (cotización del producto, con `variante` = la que se usó) y
+ * `ficha.envio.porVariante[vid][origen][pais]` (cotizaciones pedidas para variantes concretas).
+ */
+export function grupoEnvio(v: any): string | null {
+  const n = (x: unknown) => (typeof x === "number" && Number.isFinite(x) && x > 0 ? String(Math.round(x * 100) / 100) : null);
+  const peso = n(v?.pesoGramos);
+  if (!peso) return null; // sin peso no se puede saber si dos variantes cuestan lo mismo
+  return [peso, n(v?.largoMm) ?? "-", n(v?.anchoMm) ?? "-", n(v?.altoMm) ?? "-"].join("|");
+}
+
+/** Variante de la ficha por su identificador (vid) o por su código (sku). */
+export function varianteDe(ficha: any, id: unknown): any | null {
+  if (id === null || id === undefined || id === "") return null;
+  const lista: any[] = Array.isArray(ficha?.variantes) ? ficha.variantes : [];
+  return lista.find((x) => String(x?.vid ?? "") === String(id)) ?? lista.find((x) => String(x?.sku ?? "") === String(id)) ?? null;
+}
+
+/** ¿La cotización hecha con la variante `idCotizada` vale EXACTAMENTE para `variante`? (ella misma o mismo peso y medidas). */
+export function cotizacionValePara(ficha: any, idCotizada: unknown, variante: any): boolean {
+  if (!variante) return false;
+  if (idCotizada !== null && idCotizada !== undefined && (String(idCotizada) === String(variante.vid ?? "") || String(idCotizada) === String(variante.sku ?? ""))) return true;
+  const g = grupoEnvio(variante);
+  const otra = varianteDe(ficha, idCotizada);
+  return g !== null && otra !== null && grupoEnvio(otra) === g;
+}
+
+export interface CotizacionExacta {
+  origen: string;
+  actualizado: string | null;
+  opciones: any[];
+  /** Variante con la que se cotizó (ella misma u otra del mismo peso y medidas). */
+  cotizadaCon: string | null;
+}
 
 /**
- * Países cuyo envío se cotizó con una variante MÁS LIGERA que esta (más de un 20 %): para ella el envío real puede ser mayor
- * y el «te quedan» con envío gratis sería demasiado optimista. CJ da peso por variante (en la base, 21 de 48 productos de CJ
- * tienen variantes que pesan el doble o más que la más ligera); AliExpress da un solo peso para todo el producto.
- * Si se desconoce el peso de alguna de las dos, no se marca (no se inventa). Si EE. UU. sale, también Cuba (pasa por EE. UU.).
+ * Cotizaciones EXACTAS de una variante por país (solo almacenes de `origenes` si se indican). Primero las pedidas para ella o
+ * para una gemela (`porVariante`), después la del producto si se hizo con ella o con una gemela. Un país que no esté aquí está
+ * «por cotizar» para esta variante.
  */
-export function paisesConEnvioAproximado(ficha: any, pesoVariante: number | null, origenes: Set<string> | null = null): string[] {
-  if (typeof pesoVariante !== "number" || !(pesoVariante > 0)) return [];
-  const variantes: any[] = Array.isArray(ficha?.variantes) ? ficha.variantes : [];
-  const pesoDe = (id: unknown) => {
-    const v = variantes.find((x) => id != null && (String(x?.vid ?? "") === String(id) || String(x?.sku ?? "") === String(id)));
-    return typeof v?.pesoGramos === "number" && v.pesoGramos > 0 ? v.pesoGramos : null;
+export function envioExactoDeVariante(ficha: any, variante: any, origenes: Set<string> | null = null): Record<string, CotizacionExacta[]> {
+  const salida: Record<string, CotizacionExacta[]> = {};
+  const anadir = (pais: string, c: CotizacionExacta) => {
+    if (!/^[A-Z]{2}$/.test(pais)) return;
+    const lista = (salida[pais] = salida[pais] ?? []);
+    if (!lista.some((x) => x.origen === c.origen)) lista.push(c);
   };
-  const salida = new Set<string>();
+  const porVariante = ficha?.envio?.porVariante ?? {};
+  for (const [vid, porOrigen] of Object.entries<any>(porVariante)) {
+    if (!cotizacionValePara(ficha, vid, variante)) continue;
+    for (const [origen, destinos] of Object.entries<any>(porOrigen ?? {})) {
+      if (origenes && !origenes.has(origen)) continue;
+      for (const [pais, q] of Object.entries<any>(destinos ?? {})) {
+        if (!q || q.error || !Array.isArray(q.opciones) || !q.opciones.length) continue;
+        anadir(pais, { origen, actualizado: q.actualizado ?? null, opciones: q.opciones.map((o: any) => ({ ...o, origen: o?.origen ?? origen })), cotizadaCon: vid });
+      }
+    }
+  }
   for (const [origen, destinos] of Object.entries<any>(ficha?.envio?.porOrigen ?? {})) {
     if (origenes && !origenes.has(origen)) continue;
     for (const [pais, q] of Object.entries<any>(destinos ?? {})) {
-      if (!Array.isArray(q?.opciones) || !q.opciones.length) continue;
-      const cotizada = pesoDe(q?.variante);
-      if (cotizada !== null && pesoVariante > cotizada * MARGEN_PESO_COTIZADO) salida.add(pais);
+      if (!q || q.error || !Array.isArray(q.opciones) || !q.opciones.length) continue;
+      if (!cotizacionValePara(ficha, q.variante, variante)) continue;
+      anadir(pais, { origen, actualizado: q.actualizado ?? null, opciones: q.opciones.map((o: any) => ({ ...o, origen: o?.origen ?? origen })), cotizadaCon: q.variante ?? null });
     }
   }
-  if (salida.has("US")) salida.add("CU");
-  return [...salida].sort();
+  return salida;
+}
+
+/** Envío exacto más barato de una variante por país (USD) y los países que el producto tiene cotizados pero esta variante NO. */
+export function enviosExactosDeVariante(ficha: any, variante: any, origenes: Set<string> | null = null): { porPais: Record<string, number>; porCotizar: string[] } {
+  const exacto = envioExactoDeVariante(ficha, variante, origenes);
+  const porPais: Record<string, number> = {};
+  for (const [pais, cots] of Object.entries(exacto)) {
+    const precios = cots.flatMap((c) => c.opciones.map((o: any) => precioDeOpcion(o))).filter((p): p is number => typeof p === "number" && p >= 0);
+    if (precios.length) porPais[pais] = redondear(Math.min(...precios));
+  }
+  const delProducto = new Set<string>();
+  for (const [origen, destinos] of Object.entries<any>(ficha?.envio?.porOrigen ?? {})) {
+    if (origenes && !origenes.has(origen)) continue;
+    for (const [pais, q] of Object.entries<any>(destinos ?? {})) if (Array.isArray(q?.opciones) && q.opciones.length && !q.error) delProducto.add(pais);
+  }
+  const porCotizar = [...delProducto].filter((p) => porPais[p] === undefined && p !== "CU").sort();
+  return { porPais, porCotizar };
+}
+
+/**
+ * Métodos que ofrece el vendedor en un país. `elegidos` = códigos que marcó (null = no tocó nada: los que compensan).
+ * El más barato SIEMPRE va (es lo que el comprador ve de entrada). Los que no tienen código no se pueden pedir con ese método:
+ * solo se ofrecen si son el más barato (Retador lo cotiza en vivo igual).
+ */
+export function metodosOfrecidos(opciones: any[], proveedor: "cj" | "aliexpress" | null, elegidos: string[] | null): OpcionEnvioComprador[] {
+  const todas = opcionesValidas(opciones, proveedor);
+  if (!todas.length) return [];
+  const recomendadas = opcionesQueCompensan(opciones, proveedor);
+  const base = elegidos === null ? recomendadas : todas.filter((o, i) => i === 0 || (o.codigo !== null && elegidos.includes(o.codigo)));
+  const lista = base.some((o) => o.codigo === todas[0].codigo && o.precio_usd === todas[0].precio_usd) ? base : [todas[0], ...base];
+  const n = lista.length;
+  // Etiquetas y marcas de nuevo, sobre lo que de verdad se ofrece (más barato primero)
+  const ordenada = [...lista].sort((a, b) => a.precio_usd - b.precio_usd || mediaDias(a.dias_min, a.dias_max) - mediaDias(b.dias_min, b.dias_max));
+  const masRapida = [...ordenada].sort((a, b) => mediaDias(a.dias_min, a.dias_max) - mediaDias(b.dias_min, b.dias_max) || a.precio_usd - b.precio_usd)[0];
+  return ordenada.map((o, i) => ({
+    ...o,
+    etiqueta: i === 0 ? "Envío estándar" : o === masRapida && n >= 3 ? "Envío exprés" : "Envío rápido",
+    predeterminada: i === 0,
+    mas_rapida: o === masRapida,
+  }));
+}
+
+/** Todas las opciones con precio y plazo reales, de más barata a más cara (sin descartar ninguna). */
+export function opcionesValidas(opciones: any[], proveedor: "cj" | "aliexpress" | null): OpcionEnvioComprador[] {
+  const salida: OpcionEnvioComprador[] = [];
+  const vistos = new Set<string>();
+  for (const o of Array.isArray(opciones) ? opciones : []) {
+    const precio = precioDeOpcion(o);
+    const dias = plazo(o);
+    if (precio === null || precio < 0 || !dias) continue;
+    const codigo = codigoDeOpcion(o, proveedor);
+    const clave = `${codigo ?? o?.nombre}|${precio}|${dias.join("-")}`;
+    if (vistos.has(clave)) continue;
+    vistos.add(clave);
+    salida.push({
+      codigo, nombre: String(o?.nombre ?? "").trim() || "Envío", etiqueta: "Envío estándar", precio_usd: redondear(precio), gratis: precio === 0,
+      dias_min: dias[0], dias_max: dias[1], seguimiento: typeof o?.seguimiento === "boolean" ? o.seguimiento : null, predeterminada: false, mas_rapida: false,
+      origen: typeof o?.origen === "string" ? o.origen : null,
+    });
+  }
+  return salida.sort((a, b) => a.precio_usd - b.precio_usd || mediaDias(a.dias_min, a.dias_max) - mediaDias(b.dias_min, b.dias_max));
 }

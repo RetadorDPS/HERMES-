@@ -18,7 +18,7 @@ import { liquidacion } from '@/lib/retador/precios';
 import { cn } from '@/lib/utils';
 import { nombrePais, PAISES_PRINCIPALES } from '@/lib/paises';
 
-/** Países que se pueden marcar para el envío incluido: Cuba la primera (es donde más se usa) y los principales. */
+/** Países que se pueden marcar para el envío gratis: Cuba la primera (es donde más se usa) y los principales. */
 const PAISES_ENVIO_INCLUIDO = ['CU', ...PAISES_PRINCIPALES];
 
 const usd = (n: number) => `${n.toFixed(2)} USD`;
@@ -340,10 +340,11 @@ export function ProductosRetador({ tienda }: { tienda: TiendaRetador }) {
               {editando !== p.id && p.status !== 'ARCHIVED' && <p className="text-[11px] text-muted-foreground">Pausar solo lo oculta del mercado (sigue en tu perfil de Retador). Eliminar lo quita de los dos sitios.</p>}
               {incluido?.id === p.id && (
                 <div className="space-y-2 rounded-lg border border-white/[0.07] bg-white/[0.02] p-3 text-[12px]">
-                  <p className="font-medium">Envío gratis para el comprador (lo pagas tú)</p>
+                  <p className="font-medium">Envío gratis para el comprador (se suma al precio)</p>
                   <p className="text-[11.5px] text-muted-foreground">
-                    En los países que marques, el comprador no paga envío aparte: sale de tu precio. Solo se puede con el envío ya cotizado a ese país y sin
-                    que pierdas dinero; si no, te dirá qué falta.
+                    Se suma el envío exacto de cada variante al precio del producto y en los países que marques el comprador ve «Envío gratis». Tu ganancia
+                    no cambia. Si quitas todos los países, el precio vuelve a ser el del producto. Hace falta el envío exacto de cada variante a ese país; si
+                    falta, te dirá cuál. Mientras tenga envío gratis, el precio automático queda apagado.
                   </p>
                   <div className="flex flex-wrap gap-1.5">
                     {PAISES_ENVIO_INCLUIDO.map((c) => {
@@ -366,7 +367,7 @@ export function ProductosRetador({ tienda }: { tienda: TiendaRetador }) {
                       size="sm"
                       disabled={!!ocupado}
                       onClick={async () => {
-                        await accion(p.id, 'incluido', { accion: 'actualizar', envioIncluido: incluido.paises }, incluido.paises.length ? 'Envío incluido guardado en Retador.' : 'Ya no hay envío incluido: el comprador paga el envío aparte.');
+                        await accion(p.id, 'incluido', { accion: 'actualizar', envioIncluido: incluido.paises, sumarEnvio: true }, incluido.paises.length ? 'Envío gratis guardado en Retador: el envío exacto se sumó al precio.' : 'Ya no hay envío gratis: el precio vuelve a ser el del producto y el comprador paga el envío aparte.');
                         setIncluido(null);
                       }}
                     >

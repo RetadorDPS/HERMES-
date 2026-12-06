@@ -280,3 +280,25 @@ export function precioMinimoEnvioIncluido(costeProducto: number, envio: number, 
   const sinPerdida = g >= 1 ? Number.POSITIVE_INFINITY : techoCentimo((costeProducto + Math.max(0, envio) + f) / (1 - g));
   return Math.max(minimoRetador, sinPerdida);
 }
+
+/**
+ * ENVÍO GRATIS = SUMAR EL ENVÍO AL PRECIO (decisión de Daniel, 06/12/2026). El vendedor no regala nada de su ganancia: el envío
+ * EXACTO de esa variante a ese país se suma al precio del producto y el comprador lo ve como «Envío gratis». Devuelve el precio
+ * publicado más bajo (al céntimo) con el que al vendedor le queda EXACTAMENTE lo mismo o más que vendiendo a `precioProducto`
+ * con el envío aparte (si la pasarela la paga el vendedor, también se compensa la pasarela sobre lo sumado).
+ */
+export function precioConEnvioSumado(precioProducto: number, costeProducto: number, envio: number, t: TarifasRetador): { precio: number; neto: number; netoSinEnvio: number } {
+  const objetivo = liquidacion(precioProducto, costeProducto, t, costeProducto).neto;
+  const e = Math.max(0, round2(envio));
+  const vale = (p: number) => liquidacionEnvioIncluido(p, costeProducto, e, t).neto >= objetivo;
+  let bajo = Math.round((precioProducto + e) * 100);
+  let alto = bajo;
+  while (!vale(alto / 100) && alto < 100_000_000) alto = alto + Math.max(1, Math.round(alto * 0.05));
+  while (bajo < alto) {
+    const medio = Math.floor((bajo + alto) / 2);
+    if (vale(medio / 100)) alto = medio;
+    else bajo = medio + 1;
+  }
+  const precio = alto / 100;
+  return { precio, neto: liquidacionEnvioIncluido(precio, costeProducto, e, t).neto, netoSinEnvio: objetivo };
+}
