@@ -340,12 +340,19 @@ export function ProductosRetador({ tienda }: { tienda: TiendaRetador }) {
               {editando !== p.id && p.status !== 'ARCHIVED' && <p className="text-[11px] text-muted-foreground">Pausar solo lo oculta del mercado (sigue en tu perfil de Retador). Eliminar lo quita de los dos sitios.</p>}
               {incluido?.id === p.id && (
                 <div className="space-y-2 rounded-lg border border-white/[0.07] bg-white/[0.02] p-3 text-[12px]">
-                  <p className="font-medium">Envío gratis para el comprador (se suma al precio)</p>
-                  <p className="text-[11.5px] text-muted-foreground">
-                    Se suma el envío exacto de cada variante al precio del producto y en los países que marques el comprador ve «Envío gratis». Tu ganancia
-                    no cambia. Si quitas todos los países, el precio vuelve a ser el del producto. Hace falta el envío exacto de cada variante a ese país; si
-                    falta, te dirá cuál. Si cambia el envío, el precio se ajusta solo al céntimo; con el precio automático, la regla mueve el precio del producto y se le suma el envío.
-                  </p>
+                  <p className="font-medium">Envío gratis para el comprador</p>
+                  {tienda.capacidades?.precio_por_pais ? (
+                    <p className="text-[11.5px] text-muted-foreground">
+                      En cada país que marques, el comprador ve «Envío gratis» y paga el precio del producto más el envío exacto a SU país (cada país con su
+                      precio). En los demás países paga el precio del producto y el envío aparte. Tu ganancia es la misma en todos. Si cambia el envío o el
+                      precio del producto, los precios de cada país se ajustan solos al céntimo.
+                    </p>
+                  ) : (
+                    <p className="text-[11.5px] text-amber-200/90">
+                      Retador todavía no admite un precio distinto por país. Con un solo precio, los compradores de los países sin envío gratis pagarían el
+                      envío dos veces, así que por ahora no se puede activar. Se activará solo en cuanto Retador lo admita.{p.envioIncluido.length ? ' Puedes quitar el envío gratis que ya tiene este producto.' : ''}
+                    </p>
+                  )}
                   <div className="flex flex-wrap gap-1.5">
                     {PAISES_ENVIO_INCLUIDO.map((c) => {
                       const marcado = incluido.paises.includes(c);
@@ -365,9 +372,9 @@ export function ProductosRetador({ tienda }: { tienda: TiendaRetador }) {
                   <div className="flex flex-wrap gap-2">
                     <Button
                       size="sm"
-                      disabled={!!ocupado}
+                      disabled={!!ocupado || (!tienda.capacidades?.precio_por_pais && incluido.paises.length > 0)}
                       onClick={async () => {
-                        await accion(p.id, 'incluido', { accion: 'actualizar', envioIncluido: incluido.paises, sumarEnvio: true }, incluido.paises.length ? 'Envío gratis guardado en Retador: el envío exacto se sumó al precio.' : 'Ya no hay envío gratis: el precio vuelve a ser el del producto y el comprador paga el envío aparte.');
+                        await accion(p.id, 'incluido', { accion: 'actualizar', envioIncluido: incluido.paises, sumarEnvio: true }, incluido.paises.length ? 'Envío gratis guardado en Retador: cada país tiene su precio con el envío exacto.' : 'Ya no hay envío gratis: el comprador paga el envío aparte.');
                         setIncluido(null);
                       }}
                     >
@@ -420,9 +427,9 @@ function EditorProducto({
   alCancelar: () => void;
   alGuardar: (v: { sku: string; precioVentaUsd?: number; stock?: number }[]) => void;
 }) {
-  // Con el envío gratis sumado, se edita el precio del PRODUCTO; el servidor le vuelve a sumar el envío exacto (nunca se cobra de más)
-  const sumado = producto.precioProducto !== null;
-  const baseDe = (v: { sku: string; sellingPrice: number }) => (sumado && typeof producto.precioProducto![v.sku] === 'number' ? producto.precioProducto![v.sku] : v.sellingPrice);
+  // El precio que se edita es siempre el del producto; con envío gratis por país, el servidor recalcula el de cada país (nunca de más)
+  const porPais = producto.preciosPais;
+  const baseDe = (v: { sku: string; sellingPrice: number }) => v.sellingPrice;
   // Con el coste de hoy ya no vale tu precio: se propone el mínimo (tú decides si cobras más) y las cuentas usan el coste actual
   const riesgoDe = (sku: string) => producto.precioEnRiesgo?.variantes.find((r) => r.sku === sku);
   const [precios, setPrecios] = useState<Record<string, string>>(() =>
@@ -457,7 +464,7 @@ function EditorProducto({
             <p className="truncate font-medium">{v.title}</p>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <label className="flex items-center gap-1.5">
-                {sumado ? 'Precio del producto' : 'Precio'}
+                {porPais ? 'Precio del producto' : 'Precio'}
                 <Input inputMode="decimal" className="h-8 w-24" value={precios[v.sku]} onChange={(e) => setPrecios((x) => ({ ...x, [v.sku]: e.target.value.replace(',', '.') }))} aria-label={`Precio de ${v.title}`} />
                 USD
               </label>
@@ -467,7 +474,15 @@ function EditorProducto({
               </label>
               {liq && <span className={cn('font-medium', liq.neto < 0 ? 'text-rose-300' : 'text-emerald-300')}>Te quedan {usd(liq.neto)} netos</span>}
             </div>
-            {sumado && <p className="text-[11px] text-muted-foreground">Con el envío gratis, el comprador ve {usd(v.sellingPrice)}: el precio del producto más el envío exacto, que se suma solo al guardar.</p>}
+            {porPais?.[v.sku] && Object.keys(porPais[v.sku]).length > 0 && (
+              <p className="text-[11px] text-muted-foreground">
+                Con envío gratis:{' '}
+                {Object.entries(porPais[v.sku])
+                  .map(([pais, precioPais]) => `${nombrePais(pais)} ${usd(precioPais)}`)
+                  .join(' · ')}
+                . Si cambias el precio del producto, se recalculan solos al guardar.
+              </p>
+            )}
             {riesgo && <p className="text-[11px] text-amber-300">Mínimo con el coste de hoy: {usd(riesgo.minimoUsd)}. Te lo hemos puesto como punto de partida; puedes cobrar más.</p>}
             {v.stockVerificado === false && <p className="text-[11px] text-amber-300">El stock es una estimación de Retador, no un dato del proveedor.</p>}
           </div>

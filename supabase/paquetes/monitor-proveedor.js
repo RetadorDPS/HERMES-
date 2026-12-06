@@ -171,7 +171,7 @@ Deno.serve(async (req) => {
       const usadas = Number(data?.llamadas ?? 0);
       return { usadas, tope, holgado: usadas < tope, urgenteCabe: usadas < tope * 1.1 };
     };
-    const conEnvioGratis = (g) => g.productos.some((p) => p.rawPayload?.retador?.envioSumado === true);
+    const conEnvioGratis = (g) => g.productos.some((p) => p.rawPayload?.retador?.envioGratisPorPais === true);
     const hechosEstaVuelta = /* @__PURE__ */ new Set();
     for (const provider of Object.keys(FUNCION)) {
       const delProveedor = pendientes.filter((g) => g.provider === provider);
@@ -254,7 +254,7 @@ Deno.serve(async (req) => {
               }
               if (json.__limite) break;
             }
-            const conGratis = g.productos.filter((p) => p.rawPayload?.retador?.envioSumado === true && Array.isArray(p.rawPayload?.retador?.envioIncluido) && p.rawPayload.retador.envioIncluido.length);
+            const conGratis = g.productos.filter((p) => p.rawPayload?.retador?.envioGratisPorPais === true && Array.isArray(p.rawPayload?.retador?.envioIncluido) && p.rawPayload.retador.envioIncluido.length);
             if (conGratis.length && Date.now() - inicio < PRESUPUESTO_PROVEEDOR_MS && (await presupuesto(provider)).holgado) {
               const paisesGratis = [.../* @__PURE__ */ new Set(["US", ...conGratis.flatMap((p) => p.rawPayload.retador.envioIncluido.map((x) => x === "CU" ? "US" : x))])].slice(0, 12);
               const { data: vs } = await servicio.from("ProductVariant").select("supplierVariantId").in("productId", conGratis.map((p) => p.id)).eq("isActive", true);

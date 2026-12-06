@@ -140,7 +140,10 @@ export function PublicarEnRetador({ itemId, titulo, categoriaProveedor, onClose 
     return m;
   }, [prep, precios]);
 
-  const admiteEnvioIncluido = prep?.capacidades?.envio_incluido === true;
+  // Envío gratis con PRECIO POR PAÍS (v97): solo si Retador admite un precio distinto por país. Con un solo precio, el comprador de los
+  // países sin envío gratis pagaría el envío dos veces: entonces no se ofrece.
+  const admiteEnvioIncluido = prep?.capacidades?.envio_incluido === true && prep?.capacidades?.precio_por_pais === true;
+  const faltaPrecioPorPais = prep?.capacidades?.envio_incluido === true && prep?.capacidades?.precio_por_pais !== true;
   /** Países con envío cotizado en las variantes elegidas (Cuba primero). */
   const paisesConEnvio = useMemo(() => {
     const todos = new Set<string>();
@@ -148,21 +151,20 @@ export function PublicarEnRetador({ itemId, titulo, categoriaProveedor, onClose 
     return [...todos].sort((a, b) => (a === 'CU' ? -1 : b === 'CU' ? 1 : nombrePais(a).localeCompare(nombrePais(b), 'es')));
   }, [marcadas]);
   /**
-   * Envío gratis = SUMAR EL ENVÍO AL PRECIO. Con el envío EXACTO de esta variante (el más caro de los países marcados, para que en
-   * todos quede cubierto) el precio publicado sube lo justo para que te quede lo mismo. Misma cuenta que el servidor.
+   * Envío gratis con PRECIO POR PAÍS: en cada país marcado, precio = producto + envío EXACTO de esta variante a ESE país (+ la pasarela
+   * de lo sumado). Cada país con su precio; al vendedor le queda lo mismo en todos. Misma cuenta que el servidor.
    */
   const conEnvioSumado = (v: VarianteServidor) => {
     const precio = Number(precios[v.sku]);
     if (!prep?.tarifas || !v.coste || !paisesIncluido.length || !Number.isFinite(precio) || precio <= 0) return null;
-    let peor: { envio: number; pais: string } | null = null;
-    for (const pais of paisesIncluido) {
-      const e = v.enviosPais?.[pais];
-      if (typeof e !== 'number') return { falta: pais };
-      if (!peor || e > peor.envio) peor = { envio: e, pais };
-    }
-    const r = precioConEnvioSumado(precio, v.coste.producto, peor!.envio, prep.tarifas);
-    const porPais = paisesIncluido.map((pais) => ({ pais, envio: v.enviosPais![pais], neto: liquidacionEnvioIncluido(r.precio, v.coste!.producto, v.enviosPais![pais], prep.tarifas!).neto }));
-    return { publicado: r.precio, envio: peor!.envio, paisEnvio: peor!.pais, neto: r.neto, porPais };
+    const falta = paisesIncluido.find((pais) => typeof v.enviosPais?.[pais] !== 'number');
+    if (falta) return { falta };
+    const porPais = paisesIncluido.map((pais) => {
+      const envio = v.enviosPais![pais];
+      const r = precioConEnvioSumado(precio, v.coste!.producto, envio, prep.tarifas!);
+      return { pais, envio, precio: r.precio, neto: liquidacionEnvioIncluido(r.precio, v.coste!.producto, envio, prep.tarifas!).neto };
+    });
+    return { porPais };
   };
   /** Variantes que necesitan su envío EXACTO (a EE. UU. para poder publicarse, o a los países con envío gratis). */
   const porCotizar = useMemo(() => {
@@ -356,8 +358,8 @@ export function PublicarEnRetador({ itemId, titulo, categoriaProveedor, onClose 
                   {admiteEnvioIncluido ? (
                     <div className="space-y-1.5 border-t border-white/[0.07] pt-2">
                       <p>
-                        <b>Envío gratis para el comprador</b> (opcional, por país). Se <b>suma el envío exacto</b> de cada variante al precio del producto y tu comprador ve «Envío gratis».
-                        Tu ganancia no cambia: el envío lo paga el precio, no tú. Si marcas varios países se suma el envío más caro de ellos, para que en todos quede cubierto.
+                        <b>Envío gratis para el comprador</b> (opcional, por país). En cada país que marques, el precio es el del producto <b>más el envío exacto a ese país</b>, y tu
+                        comprador ve «Envío gratis». <b>Cada país tiene su precio</b>: nadie paga el envío de otro país. En los demás países se paga el producto y el envío aparte. Tu ganancia no cambia.
                       </p>
                       {paisesConEnvio.length === 0 ? (
                         <p className="text-muted-foreground">Las variantes elegidas todavía no tienen envío cotizado. Cotízalo en la ficha para poder darlo gratis.</p>
@@ -380,7 +382,10 @@ export function PublicarEnRetador({ itemId, titulo, categoriaProveedor, onClose 
                     <label className="flex items-start gap-2 opacity-60">
                       <input type="radio" disabled className="mt-0.5" />
                       <span>
-                        <b>Envío gratis para el comprador</b>: Retador no lo tiene activado ahora mismo para tu cuenta. Pulsa «Actualizar datos» en Tiendas y vuelve a abrir esta pantalla.
+                        <b>Envío gratis para el comprador</b>:{' '}
+                        {faltaPrecioPorPais
+                          ? 'todavía no se puede. Retador aún no admite un precio distinto por país y, con un solo precio, los compradores de los países sin envío gratis pagarían el envío dos veces. Se activará solo en cuanto Retador lo admita.'
+                          : 'Retador no lo tiene activado ahora mismo para tu cuenta. Pulsa «Actualizar datos» en Tiendas y vuelve a abrir esta pantalla.'}
                       </span>
                     </label>
                   )}
@@ -524,6 +529,7 @@ export function PublicarEnRetador({ itemId, titulo, categoriaProveedor, onClose 
                               <span className="block text-muted-foreground">
                                 Stock:{' '}
                                 {v.stock === null ? <span className="text-amber-300">sin dato del proveedor</span> : v.stock === 0 ? <span className="text-amber-300">sin stock (ni en almacén ni en fábrica)</span> : v.stockAlmacen !== null && v.stockAlmacen !== undefined && v.stockFabrica !== null && v.stockFabrica !== undefined ? `${v.stock.toLocaleString('es-ES')} (${v.stockAlmacen.toLocaleString('es-ES')} en almacén + ${v.stockFabrica.toLocaleString('es-ES')} en fábrica)` : `${v.stock.toLocaleString('es-ES')} verificados`}
+                                {typeof v.limiteCompra === 'number' && <span className="text-amber-200/90"> · el proveedor vende como mucho {v.limiteCompra} por pedido</span>}
                               </span>
                             </span>
                           </label>
@@ -564,12 +570,20 @@ export function PublicarEnRetador({ itemId, titulo, categoriaProveedor, onClose 
                                   <p className="text-muted-foreground">El precio con el envío gratis a {nombrePais(sum.falta as string)} se calcula al publicar, con el envío exacto de esta variante.</p>
                                 );
                                 return (
-                                  <div className="rounded-md border border-emerald-400/25 bg-emerald-400/[0.06] p-2 text-emerald-200">
-                                    <p>
-                                      Producto {usd(c.precio)} + envío exacto {usd(sum.envio)} ({nombrePais(sum.paisEnvio)}){sum.publicado - c.precio - sum.envio > 0.004 ? ` + ${usd(Math.round((sum.publicado - c.precio - sum.envio) * 100) / 100)} de pasarela de lo sumado` : ''} ={' '}
-                                      <b className="text-foreground">precio publicado {usd(sum.publicado)}</b>. El comprador ve «Envío gratis».
-                                    </p>
-                                    <p>Te quedan <b>{usd(sum.neto)}</b>{sum.porPais.length > 1 ? ` en ${nombrePais(sum.paisEnvio)}; ${sum.porPais.filter((x) => x.pais !== sum.paisEnvio).map((x) => `${usd(x.neto)} en ${nombrePais(x.pais)}`).join(', ')} (su envío cuesta menos)` : ''}: lo mismo que sin envío gratis.</p>
+                                  <div className="space-y-0.5 rounded-md border border-emerald-400/25 bg-emerald-400/[0.06] p-2 text-emerald-200">
+                                    <p>Precio con «Envío gratis» en cada país (producto {usd(c.precio)} + envío exacto a ese país):</p>
+                                    <ul className="space-y-0.5">
+                                      {sum.porPais.map((x) => (
+                                        <li key={x.pais}>
+                                          {nombrePais(x.pais)}: <b className="text-foreground">{usd(x.precio)}</b>{' '}
+                                          <span className="text-emerald-200/80">
+                                            (envío {usd(x.envio)}
+                                            {x.precio - c.precio - x.envio > 0.004 ? ` + ${usd(Math.round((x.precio - c.precio - x.envio) * 100) / 100)} de pasarela` : ''}) · te quedan {usd(x.neto)}
+                                          </span>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                    <p className="text-emerald-200/80">En los demás países: {usd(c.precio)} + el envío que pague el comprador.</p>
                                   </div>
                                 );
                               })()}
@@ -728,7 +742,7 @@ export function PublicarEnRetador({ itemId, titulo, categoriaProveedor, onClose 
               <input type="checkbox" className="mt-0.5 size-3.5 accent-indigo-500" checked={precioAuto} onChange={(e) => setPrecioAuto(e.target.checked)} />
               <span>
                 <strong>Precio automático:</strong> cuando cambie el coste del proveedor, mi precio sube o baja solo con mi regla de precios (con frenos para que no baile; lo puedes apagar cuando quieras).
-                {paisesIncluido.length > 0 && <span className="block text-muted-foreground">Con el envío gratis: la regla mueve el precio del producto y se le vuelve a sumar el envío exacto; si cambia el envío, el precio se ajusta al céntimo.</span>}
+                {paisesIncluido.length > 0 && <span className="block text-muted-foreground">Con el envío gratis: la regla mueve el precio del producto y el de cada país se recalcula con su envío exacto; si cambia el envío, se ajusta al céntimo.</span>}
               </span>
             </label>
           )}

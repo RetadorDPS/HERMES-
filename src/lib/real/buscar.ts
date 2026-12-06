@@ -226,3 +226,27 @@ export function intercalar(listas: ResultadoBusqueda[][]): ResultadoBusqueda[] {
   }
   return salida;
 }
+
+export interface CosteCantidad {
+  cantidad: number;
+  sePuede: boolean;
+  motivo: string | null;
+  maximo: number | null;
+  limiteProveedor: number | null;
+  existencias: number | null;
+  costeUnidadUsd: number | null;
+  costeProductoUsd: number | null;
+  precioVolumenAnunciado: { desde: number; precio: number } | null;
+  envio: { pais: string; metodos: { etiqueta: string; precio_usd: number; dias_min: number; dias_max: number; predeterminada: boolean }[] } | null;
+  totalUsd: number | null;
+  paisPedido: string;
+}
+
+/**
+ * Coste EXACTO de comprar N unidades de una variante (v97): N × el precio real de una unidad + el envío real de esas N juntas (el
+ * proveedor lo cotiza para esa cantidad; nunca N veces el de una), con el límite real por pedido y las existencias. Gasta 1 cotización
+ * del plan solo si hay que preguntar el envío (lo cotizado en 24 h no gasta); si la cantidad no se puede, lo dice sin gastar.
+ */
+export async function calcularCantidad(itemId: string, variante: string, cantidad: number, pais: string): Promise<CosteCantidad> {
+  return invocar<CosteCantidad>({ accion: 'calcular_cantidad', itemId, variante, cantidad, pais });
+}

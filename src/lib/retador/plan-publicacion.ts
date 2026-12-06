@@ -26,6 +26,8 @@ export interface VarianteServidor {
   vid?: string | null;
   /** Países que el producto tiene cotizados pero ESTA variante no (otro peso o medidas): se cotizan, nunca se estiman. */
   envioPorCotizar?: string[];
+  /** Tope REAL de unidades por pedido que pone el proveedor (AliExpress; si se pide más, rechaza el pedido). null = sin tope. */
+  limiteCompra?: number | null;
 }
 
 /** Un método de envío real del proveedor (para que el vendedor elija cuáles ofrece). */

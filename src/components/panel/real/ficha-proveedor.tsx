@@ -20,6 +20,7 @@ import { nombrePais, PAISES_FRECUENTES, PAISES_PRINCIPALES, textoPopularidad } f
 import { ProviderBadge } from '@/app/(dashboard)/catalog/catalog-card';
 import { ElegirDestino, type DestinoPublicacion } from './destino-publicacion';
 import { PublicarEnRetador } from './publicar-retador';
+import { CosteUnidades } from './coste-unidades';
 import Link from 'next/link';
 import { envioACuba } from '@/lib/retador/envio-cuba';
 import { stockPorOrigen } from '../../../../supabase/functions/_compartido/retador-stock';
@@ -526,6 +527,7 @@ export function FichaProveedor({ itemId, onClose }: { itemId: string | null; onC
                               {v.sku ? `SKU ${v.sku} · ` : ''}
                               {v.pesoGramos ? `${formatNumber(v.pesoGramos)} g` : 'peso sin dato'}
                               {v.largoMm && v.anchoMm && v.altoMm ? ` · ${v.largoMm / 10}×${v.anchoMm / 10}×${v.altoMm / 10} cm` : ''}
+                              {typeof v.limiteCompra === 'number' ? ` · máx. ${v.limiteCompra} por pedido` : ''}
                             </p>
                             {filasStock.length > 0 && (
                               <p className="mt-0.5 flex flex-wrap gap-1">
@@ -550,6 +552,9 @@ export function FichaProveedor({ itemId, onClose }: { itemId: string | null; onC
                   {item?.provider !== 'ALIEXPRESS' && <p className="text-[11px] text-muted-foreground">«(fábrica)» significa que el stock está en la fábrica y no en un almacén de CJ: tarda más en salir.</p>}
                 </section>
               )}
+
+              {/* Coste exacto de varias unidades (v97) */}
+              {item && variantes.length > 0 && <CosteUnidades itemId={item.id} variantes={variantes} />}
 
               {/* Características */}
               {ficha && (

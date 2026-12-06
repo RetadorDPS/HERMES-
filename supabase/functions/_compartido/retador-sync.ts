@@ -67,10 +67,12 @@ export interface EntradaPlan {
   /** Precio automático de este producto (solo si el vendedor lo activó). */
   auto?: { regla: ReglaPrecio; ultimoCambioMs: number | null; ahoraMs: number };
   /**
-   * Envío gratis sumado al precio: precio del producto por sku y la función que devuelve el precio publicado EXACTO para un precio de
-   * producto (null si hoy falta el envío exacto de esa variante a algún país del envío gratis: entonces no se toca su precio).
+   * Envío gratis con PRECIO POR PAÍS (v97): el precio publicado es el del producto (lo que paga el comprador de cualquier país más su
+   * envío) y en cada país con envío gratis el precio es el del producto + el envío EXACTO de esa variante a ese país. `previos` = los
+   * precios por país que ya tiene Retador; `calcular` devuelve los de hoy para un precio de producto (null si hoy falta el envío exacto
+   * de esa variante a algún país del envío gratis: entonces no se tocan).
    */
-  envioSumado?: { precioProducto: Map<string, number>; sumar: (sku: string, precioProducto: number) => number | null };
+  preciosPais?: { previos: Map<string, Record<string, number>>; calcular: (sku: string, precioProducto: number) => Record<string, number> | null };
 }
 
 export interface Riesgo {
@@ -98,8 +100,8 @@ export interface CambioPrecio {
 
 export interface PlanSync {
   variantes: { sku: string; stock: number | null }[];
-  /** Con el envío sumado: el precio del producto que queda por sku tras esta sincronización (para guardarlo). */
-  preciosProducto?: Record<string, number>;
+  /** Envío gratis con precio por país: los precios por país NUEVOS que hay que mandar (solo los que cambian), por sku. */
+  preciosPais?: Record<string, Record<string, number>>;
   /** Precios que se mandan por el precio automático (solo con el precio automático activado). */
   precios: CambioPrecio[];
   /** Cambios de precio que el sistema NO hace solo (más del 25 %): se avisa y decide el vendedor. */
@@ -133,6 +135,14 @@ export function stockAEnviar(prev: number | null, nuevo: number | null, remoto: 
   return r + (nuevo - prev); // el proveedor repuso: se suma lo repuesto a lo que Retador tenga
 }
 
+/** ¿Cambian los precios por país? (otro país, o una diferencia de medio céntimo o más). */
+export function preciosPaisDistintos(antes: Record<string, number>, hoy: Record<string, number>): boolean {
+  const a = Object.keys(antes).sort().join(",");
+  const b = Object.keys(hoy).sort().join(",");
+  if (a !== b) return true;
+  return Object.entries(hoy).some(([pais, precio]) => Math.abs(precio - Number(antes[pais])) >= 0.005 || !Number.isFinite(Number(antes[pais])));
+}
+
 export const huellaResenas = (o: OpinionesProveedor): string => huellaTexto(`${o.media ?? "-"}|${o.total ?? "-"}`);
 
 export function planificarSincronizacion(e: EntradaPlan): PlanSync {
@@ -140,7 +150,7 @@ export function planificarSincronizacion(e: EntradaPlan): PlanSync {
   const precios: CambioPrecio[] = [];
   const revisiones: CambioPrecio[] = [];
   const riesgos: Riesgo[] = [];
-  const preciosProducto: Record<string, number> = {};
+  const preciosPais: Record<string, Record<string, number>> = {};
   const stockProveedorNuevo: Record<string, number | null> = {};
   const resumen: string[] = [];
   let bajas = 0;
@@ -165,32 +175,24 @@ export function planificarSincronizacion(e: EntradaPlan): PlanSync {
     // ¿Con el coste de hoy, el precio publicado deja de valer? (solo variantes que se pueden vender)
     const stockFinal = enviar !== undefined ? enviar : remota.stock;
     const publicado = remota.precio ?? l.precioActual;
-    // Con el envío gratis sumado, la regla y el mínimo miran el precio del PRODUCTO (lo publicado lleva además el envío)
-    const baseSumada = e.envioSumado?.precioProducto.get(l.sku);
-    const sumado = e.envioSumado && typeof baseSumada === "number" ? { base: baseSumada } : null;
-    let precio = sumado ? sumado.base : publicado;
+    let precio = publicado;
 
     // Precio automático: la regla del vendedor, con sus frenos, mueve el precio cuando cambia el coste
     if (e.auto && act && act.coste && e.tarifas) {
       const d: DecisionPrecio = decidirPrecioAuto({ precioActual: precio, coste: act.coste, tarifas: e.tarifas, regla: e.auto.regla, base: e.base, ultimoCambioMs: e.auto.ultimoCambioMs, ahoraMs: e.auto.ahoraMs });
       const fila: CambioPrecio = { sku: l.sku, titulo: l.titulo, antes: precio, nuevo: "nuevo" in d ? d.nuevo : precio, objetivoRegla: d.objetivo, costeAhora: act.coste.total, urgente: "urgente" in d ? d.urgente : false, cambioPct: "cambioPct" in d ? d.cambioPct : 0 };
       if (d.tipo === "cambiar") {
-        if (!sumado) precios.push(fila);
+        precios.push(fila);
         precio = d.nuevo; // con el precio nuevo ya no hay riesgo de vender por debajo del mínimo
       } else if (d.tipo === "revisar") {
-        revisiones.push(sumado ? { ...fila, antes: publicado } : fila);
+        revisiones.push(fila);
       }
     }
-    // Envío sumado: precio publicado = producto (quizá movido por la regla) + envío exacto de HOY. Si cambia algo, se manda al céntimo.
-    if (sumado && e.envioSumado) {
-      const final = e.envioSumado.sumar(l.sku, precio);
-      if (final !== null) {
-        preciosProducto[l.sku] = precio;
-        if (Math.abs(final - publicado) >= 0.005) {
-          const cambioPct = publicado > 0 ? Math.round(((final - publicado) / publicado) * 1000) / 10 : 0;
-          precios.push({ sku: l.sku, titulo: l.titulo, antes: publicado, nuevo: final, objetivoRegla: final, costeAhora: act?.coste?.total ?? 0, urgente: final > publicado, cambioPct });
-        }
-      }
+    // Envío gratis con precio por país: en cada país, producto (quizá movido por la regla) + envío exacto de HOY. Si cambia, al céntimo.
+    if (e.preciosPais) {
+      const hoy = e.preciosPais.calcular(l.sku, precio);
+      const antes = e.preciosPais.previos.get(l.sku) ?? {};
+      if (hoy && preciosPaisDistintos(antes, hoy)) preciosPais[l.sku] = hoy;
     }
 
     if (!act || !act.coste || !e.tarifas || stockFinal === 0) continue;
@@ -208,11 +210,13 @@ export function planificarSincronizacion(e: EntradaPlan): PlanSync {
   if (subidas) resumen.push(`stock repuesto en ${subidas} ${subidas === 1 ? "variante" : "variantes"}`);
   if (retiradas) resumen.push(`${retiradas} ${retiradas === 1 ? "variante retirada" : "variantes retiradas"} por el proveedor (stock 0)`);
   if (desconocidas) resumen.push(`stock desconocido en ${desconocidas} ${desconocidas === 1 ? "variante" : "variantes"}`);
-  if (precios.length) resumen.push(e.envioSumado ? `precio con el envío gratis recalculado en ${precios.length} ${precios.length === 1 ? "variante" : "variantes"}` : `precio ajustado con tu regla en ${precios.length} ${precios.length === 1 ? "variante" : "variantes"}`);
+  if (precios.length) resumen.push(`precio ajustado con tu regla en ${precios.length} ${precios.length === 1 ? "variante" : "variantes"}`);
+  const nPais = Object.keys(preciosPais).length;
+  if (nPais) resumen.push(`precio con envío gratis recalculado (por país) en ${nPais} ${nPais === 1 ? "variante" : "variantes"}`);
 
   const plan: PlanSync = {
     variantes,
-    ...(e.envioSumado ? { preciosProducto } : {}),
+    ...(Object.keys(preciosPais).length ? { preciosPais } : {}),
     precios,
     revisiones,
     pausar: riesgos.length > 0 && e.estadoRemoto !== "pausado",
@@ -239,6 +243,6 @@ export function planificarSincronizacion(e: EntradaPlan): PlanSync {
       resumen.push("opiniones del producto");
     }
   }
-  plan.hayCambios = variantes.length > 0 || precios.length > 0 || plan.pausar || Boolean(plan.envio) || Boolean(plan.resenas);
+  plan.hayCambios = variantes.length > 0 || precios.length > 0 || Boolean(plan.preciosPais) || plan.pausar || Boolean(plan.envio) || Boolean(plan.resenas);
   return plan;
 }
