@@ -12,6 +12,7 @@ import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { formatNumber, cn } from '@/lib/utils';
+import { noCompensa } from '../../../../supabase/functions/_compartido/opciones-envio';
 import { Foto } from './foto';
 import { supabase } from '@/lib/supabase/cliente';
 import { obtenerPerfil } from '@/lib/real/datos';
@@ -250,10 +251,11 @@ export function FichaProveedor({ itemId, onClose }: { itemId: string | null; onC
       else for (const op of q.opciones) filas.push({ origen: o, stock, ...op, precio: op.precio ?? (op.gratis ? 0 : null) });
     }
     filas.sort((x, y) => (x.precio ?? 1e9) - (y.precio ?? 1e9));
-    // Más rápida = la que llega antes en el peor caso (días máximos); si empatan, la que puede llegar antes y luego la más barata
-    const masRapida = [...filas].sort((x, y) => (x.diasMax ?? 1e9) - (y.diasMax ?? 1e9) || (x.diasMin ?? 1e9) - (y.diasMin ?? 1e9))[0];
+    // Más rápida = la que llega antes DE MEDIA ((mín + máx) / 2); comparar solo el máximo engaña (misma regla que lo que ve el comprador)
+    const media = (f: any) => (typeof f.diasMin === 'number' && typeof f.diasMax === 'number' ? (f.diasMin + f.diasMax) / 2 : 1e9);
+    const masRapida = [...filas].sort((x, y) => media(x) - media(y) || (x.diasMax ?? 1e9) - (y.diasMax ?? 1e9) || (x.precio ?? 1e9) - (y.precio ?? 1e9))[0];
     const masBarata = filas[0];
-    return { filas: filas.map((f) => ({ ...f, barata: f === masBarata, rapida: f === masRapida })), sinServicio, porCotizar };
+    return { filas: filas.map((f) => ({ ...f, barata: f === masBarata, rapida: f === masRapida, noCompensa: noCompensa(f, filas) })), sinServicio, porCotizar };
   }, [destinoActivo, origenes, porOrigen, item?.provider]);
 
   const nombreProveedor = item?.provider === 'ALIEXPRESS' ? 'AliExpress' : 'CJ';
@@ -425,7 +427,7 @@ export function FichaProveedor({ itemId, onClose }: { itemId: string | null; onC
                       {filasEnvio.filas.length > 0 ? (
                         <ul className="space-y-1.5">
                           {filasEnvio.filas.map((f, i) => (
-                            <li key={`${f.origen}-${f.nombre}-${i}`} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg bg-black/25 px-3 py-2 text-[12px]">
+                            <li key={`${f.origen}-${f.nombre}-${i}`} className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg bg-black/25 px-3 py-2 text-[12px] ${f.noCompensa ? 'opacity-60' : ''}`}>
                               <span className="min-w-0">
                                 <span className="font-medium">{f.nombre}</span>
                                 <span className="text-muted-foreground"> · desde el almacén de {pais(f.origen)}</span>
@@ -435,7 +437,7 @@ export function FichaProveedor({ itemId, onClose }: { itemId: string | null; onC
                                 {f.barata && <Badge variant="success">más barato</Badge>}
                                 {f.rapida && <Badge variant="info">más rápido</Badge>}
                                 <span className="font-semibold">{f.precio === 0 ? 'Gratis' : usd(f.precio)}</span>
-                                {f.gratisDesde && f.precio !== 0 && <span className="text-[10.5px] text-muted-foreground">gratis desde {String(f.gratisDesde).replace('US $', '')} USD</span>}
+                                {f.noCompensa && !f.barata && !f.rapida && <span className="text-[10.5px] text-muted-foreground">no compensa: cuesta más y no llega antes</span>}
                                 <span className="text-muted-foreground">{dias(f.diasMin, f.diasMax)}</span>
                               </span>
                             </li>

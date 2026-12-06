@@ -944,15 +944,20 @@ Deno.serve(async (req) => {
       crudoEnvio[destino] = r.datos;
       const nodo = r.datos?.aliexpress_ds_freight_query_response?.result ?? r.datos?.aliexpress_ds_freight_query_response ?? {};
       const opciones = lista(nodo.delivery_options?.delivery_option_d_t_o ?? nodo.delivery_options).map((o: any) => {
-        const precio = numeroONulo(o.shipping_fee ?? o.freight_amount?.amount ?? o.shipping_fee_cent);
+        // Si AliExpress dice «envío gratis», cuesta 0 aunque traiga otro número (igual que cobra Retador al comprador)
+        const gratisProveedor = o.free_shipping === true || o.free_shipping === "true";
+        const precio = gratisProveedor ? 0 : numeroONulo(o.shipping_fee ?? o.freight_amount?.amount ?? o.shipping_fee_cent);
         return {
           nombre: String(o.company ?? o.service_name ?? o.code ?? "Envío AliExpress"),
+          // Código del método (p. ej. CAINIAO_STANDARD): con él se crea el pedido en ese método. Nunca se enseña al comprador.
+          codigo: o.code ? String(o.code) : (o.service_name ? String(o.service_name) : null),
+          seguimiento: o.tracking === true || o.tracking === "true" ? true : o.tracking === false || o.tracking === "false" ? false : null,
           precio,
           diasMin: numeroONulo(o.min_delivery_days ?? o.delivery_time_min),
           diasMax: numeroONulo(o.max_delivery_days ?? o.delivery_time_max ?? o.delivery_date_desc),
           textoDias: o.delivery_date_desc ?? null,
           origen: o.ship_from_country ? String(o.ship_from_country).toUpperCase() : null,
-          gratis: o.free_shipping === true || precio === 0,
+          gratis: gratisProveedor || precio === 0,
           gratisDesde: o.free_shipping_threshold ?? null, // p. ej. «US $10.00»: envío gratis si el pedido llega a esa cantidad
         };
       });

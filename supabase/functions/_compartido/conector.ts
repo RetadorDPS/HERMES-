@@ -106,6 +106,10 @@ export interface OpcionEnvio {
   diasMin: number | null;
   diasMax: number | null;
   textoDias?: string | null;
+  /** Código del método en el proveedor (para crear el pedido con él). CJ: su `logisticName`. Nunca se enseña al comprador. */
+  codigo?: string | null;
+  /** Si el método tiene seguimiento (solo si el proveedor lo informa). */
+  seguimiento?: boolean | null;
 }
 
 export interface CotizacionPais {
@@ -224,6 +228,8 @@ export function problemasEnvio(e: unknown): string[] {
         if (!(gratis ? esNumeroONulo(op?.precio) : typeof op?.precio === 'number' && op.precio >= 0)) p.push(`${origen}→${pais} opción ${i}: precio inválido (solo puede faltar si es gratis)`);
         if (!esNumeroONulo(op?.diasMin) || !esNumeroONulo(op?.diasMax)) p.push(`${origen}→${pais} opción ${i}: días inválidos`);
         if (typeof op?.diasMin === 'number' && typeof op?.diasMax === 'number' && op.diasMin > op.diasMax) p.push(`${origen}→${pais} opción ${i}: diasMin > diasMax`);
+        if (op?.codigo !== undefined && op.codigo !== null && !esTexto(op.codigo)) p.push(`${origen}→${pais} opción ${i}: código inválido`);
+        if (op?.seguimiento !== undefined && op.seguimiento !== null && typeof op.seguimiento !== 'boolean') p.push(`${origen}→${pais} opción ${i}: seguimiento inválido`);
       });
     }
   }

@@ -666,9 +666,10 @@ async function catalogoDeProducto(p: any) {
 }
 
 /** Envío por país para Retador (contrato v1.5): solo cotizaciones reales del almacén que tiene el stock; Cuba la calcula Retador. */
-function envioDeVariantes(ficha: any, proveedor: "cj" | "aliexpress", variantes: VariantePreparada[]): EnvioParaRetador | null {
-  if (proveedor === "aliexpress") return envioParaRetador(ficha, null);
-  return envioParaRetador(ficha, new Set(variantes.flatMap((v) => v.origenesConStock)));
+function envioDeVariantes(ficha: any, proveedor: "cj" | "aliexpress", variantes: VariantePreparada[], conOpciones = false): EnvioParaRetador | null {
+  // v94: con `capacidades.envio_opciones` cada país lleva los métodos que compensan (con el código del proveedor para pedir con él)
+  if (proveedor === "aliexpress") return envioParaRetador(ficha, null, { conOpciones, proveedor });
+  return envioParaRetador(ficha, new Set(variantes.flatMap((v) => v.origenesConStock)), { conOpciones, proveedor });
 }
 
 async function accionPublicar(uid: string, cuerpo: any) {
@@ -757,7 +758,7 @@ async function accionPublicar(uid: string, cuerpo: any) {
   };
 
   // Envío por país (contrato v1.5): solo si Retador lo admite, y solo con cotizaciones reales del almacén que tiene el stock
-  const envioPublicar = cfg.capacidades?.envio_resumen === true ? envioDeVariantes(ficha, proveedor, lineas.map(({ v }) => v)) : null;
+  const envioPublicar = cfg.capacidades?.envio_resumen === true ? envioDeVariantes(ficha, proveedor, lineas.map(({ v }) => v), cfg.capacidades?.envio_opciones === true) : null;
   const opinionesPublicar = cfg.capacidades?.resenas_proveedor === true ? resenasParaRetador(ficha, proveedor) : null;
 
   let remoto: any;
@@ -946,7 +947,7 @@ async function accionActualizar(uid: string, cuerpo: any) {
         const { data: propias } = await servicio.from("ProductVariant").select("sku").eq("productId", p.id);
         const skus = new Set((propias ?? []).map((v: any) => v.sku));
         const lista = prepararVariantes(cat.ficha, cat.proveedor, tarifasDeConfig(cfgE)).variantes.filter((v) => skus.has(v.sku));
-        const e = envioDeVariantes(cat.ficha, cat.proveedor, lista);
+        const e = envioDeVariantes(cat.ficha, cat.proveedor, lista, cfgE.capacidades?.envio_opciones === true);
         if (e) {
           const h = huellaEnvio(e);
           if (pideEnvio || h !== p.rawPayload?.retador?.envioHash) {
@@ -1157,7 +1158,7 @@ async function accionSincronizar(uid: string, cuerpo: any) {
   const { variantes: hoy } = prepararVariantes(cat.ficha, cat.proveedor, tarifas);
   const hoyPorSku = new Map(hoy.map((v) => [v.sku, v]));
   const skusPropios = new Set(propias.map((v) => v.sku));
-  const envioHoy = admiteEnvio ? envioDeVariantes(cat.ficha, cat.proveedor, hoy.filter((v) => skusPropios.has(v.sku))) : null;
+  const envioHoy = admiteEnvio ? envioDeVariantes(cat.ficha, cat.proveedor, hoy.filter((v) => skusPropios.has(v.sku)), cfg.capacidades?.envio_opciones === true) : null;
   const plan = planificarSincronizacion({
     locales: propias.map((l) => ({
       sku: l.sku,

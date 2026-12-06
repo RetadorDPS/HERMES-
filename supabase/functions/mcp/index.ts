@@ -31,6 +31,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 import { planPublicacion, revisarVariantes, tituloLimpio, type Preparacion } from "../../../src/lib/retador/plan-publicacion.ts";
 import { GRUPOS_MCP } from "./grupos.ts";
 import { direccionesFoto, MAX_FOTO_BYTES } from "./fotos.ts";
+import { opcionesQueCompensan } from "../_compartido/opciones-envio.ts";
 import { DEFAULT_RULE } from "../../../src/lib/pricing.ts";
 import { liquidacion, precioMinimoSinPerdida } from "../_compartido/retador-costes.ts";
 
@@ -157,18 +158,31 @@ async function productoDelCatalogo(id: unknown) {
 const nombreProveedor = (p: string) => (p === "ALIEXPRESS" ? "AliExpress" : p === "CJ_DROPSHIPPING" ? "CJ Dropshipping" : p);
 const existencias = (v: any) => (Array.isArray(v?.stock) ? v.stock.reduce((a: number, x: any) => a + (typeof x?.total === "number" ? x.total : 0), 0) : null);
 
-/** Envío cotizado por país (lo más barato y su plazo) a partir de la ficha. Sin cotización no hay dato: no se inventa. */
-function envioDeFicha(ficha: any) {
-  const porPais: Record<string, { precioUsd: number | null; diasMin: number | null; diasMax: number | null; desde: string | null; cotizado: string | null }> = {};
+/**
+ * Envío cotizado por país a partir de la ficha: lo más barato con su plazo y, en `metodos`, los métodos que COMPENSAN (un método
+ * más caro solo si llega de media al menos 1 día antes; regla común de `_compartido/opciones-envio.ts`). Sin cotización no hay
+ * dato: no se inventa.
+ */
+function envioDeFicha(ficha: any, proveedor: "cj" | "aliexpress" | null = null) {
+  const porPais: Record<string, { precioUsd: number | null; diasMin: number | null; diasMax: number | null; desde: string | null; cotizado: string | null; metodos?: unknown[] }> = {};
+  const todas = new Map<string, any[]>();
   for (const [origen, destinos] of Object.entries((ficha?.envio?.porOrigen ?? {}) as Record<string, any>)) {
     for (const [pais, q] of Object.entries((destinos ?? {}) as Record<string, any>)) {
       for (const o of Array.isArray(q?.opciones) ? q.opciones : []) {
+        todas.set(pais, [...(todas.get(pais) ?? []), o]);
         const precio = typeof o?.precio === "number" ? o.precio : o?.gratis ? 0 : null;
         const previo = porPais[pais];
         if (precio === null) continue;
         if (!previo || (previo.precioUsd ?? 1e9) > precio) porPais[pais] = { precioUsd: precio, diasMin: o.diasMin ?? null, diasMax: o.diasMax ?? null, desde: origen === "XX" ? null : origen, cotizado: q.actualizado ?? null };
       }
     }
+  }
+  for (const [pais, lista] of todas) {
+    if (!porPais[pais]) continue;
+    porPais[pais].metodos = opcionesQueCompensan(lista, proveedor).map((o) => ({
+      nombre_del_proveedor: o.nombre, para_el_comprador: o.etiqueta, precio_usd: o.precio_usd, gratis: o.gratis, dias_min: o.dias_min, dias_max: o.dias_max,
+      predeterminado: o.predeterminada, mas_rapido: o.mas_rapida,
+    }));
   }
   const sinEnvio = Object.keys(ficha?.envio?.sinServicio ?? {}).filter((p) => !porPais[p]);
   return { porPais, sinEnvio };
@@ -357,14 +371,14 @@ const HERRAMIENTAS: Herramienta[] = [
       const variantes: any[] = Array.isArray(ficha?.variantes) ? ficha.variantes : [];
       const base = { producto_id: p.id, titulo: tituloLimpio(ficha?.titulo ?? p.title), proveedor: nombreProveedor(p.provider), enlace_proveedor: p.sourceUrl, categoria_proveedor: p.categoryName, valoracion: p.rating, popularidad: p.ordersCount };
       if (!variantes.length) return resultado({ ...base, ficha_completa: false, siguiente_paso: "Usa completar_ficha para traer variantes, existencias y peso." }, ["titulo"]);
-      const envio = envioDeFicha(ficha);
+      const envio = envioDeFicha(ficha, p.provider === "ALIEXPRESS" ? "aliexpress" : "cj");
       return resultado({
         ...base, ficha_completa: true, ficha_actualizada: det?.fetchedAt ?? null,
         peso_gramos: ficha?.peso?.gramos ?? null,
         variantes_total: variantes.length,
         variantes: variantes.slice(0, 40).map((v: any) => ({ nombre: v.nombre, codigo: v.sku, coste_usd: v.precio, existencias: existencias(v), peso_gramos: v.pesoGramos ?? null })),
         envio_por_pais: envio.porPais, sin_envio_a: envio.sinEnvio,
-        nota_envio: "Precios de envío del proveedor en USD para 1 unidad de la variante cotizada. Para Retador basta EE. UU. (Cuba sale de ese tramo).",
+        nota_envio: "Precios de envío del proveedor en USD para 1 unidad de la variante cotizada. En «metodos» solo salen los que compensan: el más barato (predeterminado) y los que llegan de media al menos 1 día antes. Al comprador nunca se le dice el nombre del proveedor. Para Retador basta EE. UU. (Cuba sale de ese tramo).",
       }, ["titulo", "variantes[].nombre"]);
     },
   },
@@ -411,7 +425,7 @@ const HERRAMIENTAS: Herramienta[] = [
       const paises = [...new Set(pedidos.map((c) => (c === "CU" ? "US" : c)))].slice(0, 12);
       const d = await puerta("acciones-usuario", { accion: "cotizar_envio", itemId: p.id, paises }, uid);
       const { data: det } = await servicio.from("CatalogItemDetail").select("ficha").eq("itemId", p.id).maybeSingle();
-      const envio = envioDeFicha(det?.ficha);
+      const envio = envioDeFicha(det?.ficha, p.provider === "ALIEXPRESS" ? "aliexpress" : "cj");
       const respuesta: Record<string, unknown> = {};
       for (const c of paises) respuesta[c] = envio.porPais[c] ?? (envio.sinEnvio.includes(c) ? "el proveedor no envía este producto a ese país" : "sin respuesta del proveedor todavía");
       return resultado({ producto_id: p.id, mensaje: d.mensaje ?? null, gastado: d.gastado ?? 0, envio: respuesta, ...(pedidos.includes("CU") ? { nota_cuba: "El envío a Cuba se calcula con el tramo a EE. UU. y la tarifa por peso de Retador; preparar_publicacion lo tiene en cuenta." } : {}) });

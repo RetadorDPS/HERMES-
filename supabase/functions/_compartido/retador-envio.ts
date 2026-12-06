@@ -7,8 +7,12 @@
  *  · en CJ solo cuentan los almacenes que tienen el stock de lo publicado; en AliExpress el almacén lo decide cada cotización;
  *  · Cuba (CU) NO se manda: Retador la calcula con su propia regla (EE. UU. + tramo del hub). EE. UU. (US) sí, siempre que exista;
  *  · precios en USD; «gratis» solo si la propia cotización lo dice (cuenta como 0).
+ *  · v94: si Retador anuncia `capacidades.envio_opciones`, cada país lleva además `opciones`: los métodos que COMPENSAN
+ *    (`opciones-envio.ts`: el más barato es el predeterminado; uno más caro solo si llega de media al menos 1 día antes;
+ *    como mucho 3), con etiqueta neutra y el `codigo` del proveedor para pedir con ese método. Nunca el nombre logístico.
  */
 import { precioDeOpcion } from "./retador-stock.ts";
+import { opcionesQueCompensan } from "./opciones-envio.ts";
 
 export interface DestinoEnvio {
   pais: string;
@@ -16,6 +20,20 @@ export interface DestinoEnvio {
   dias_max: number;
   precio_usd: number | null;
   gratis: boolean;
+  /** Solo con `capacidades.envio_opciones`: métodos que compensan, de más barato a más caro (el primero es el predeterminado). */
+  opciones?: OpcionParaRetador[];
+}
+
+export interface OpcionParaRetador {
+  codigo: string | null;
+  etiqueta: string;
+  precio_usd: number;
+  gratis: boolean;
+  dias_min: number;
+  dias_max: number;
+  seguimiento: boolean | null;
+  predeterminada: boolean;
+  mas_rapida: boolean;
 }
 
 export interface EnvioParaRetador {
@@ -45,10 +63,15 @@ function diasValidos(o: any): [number, number] | null {
  * Envío por país de una ficha del catálogo. `origenesConStock` = almacenes que tienen el stock de las variantes publicadas
  * (null = vale cualquier almacén, como en AliExpress). Devuelve null si no hay ninguna cotización utilizable.
  */
-export function envioParaRetador(ficha: any, origenesConStock: Set<string> | null): EnvioParaRetador | null {
+export function envioParaRetador(
+  ficha: any,
+  origenesConStock: Set<string> | null,
+  opciones: { conOpciones?: boolean; proveedor?: "cj" | "aliexpress" } = {},
+): EnvioParaRetador | null {
   if (origenesConStock && origenesConStock.size === 0) return null;
   const porOrigen = ficha?.envio?.porOrigen ?? {};
   const mejores = new Map<string, { precio: number; gratis: boolean; min: number; max: number; cuando: number }>();
+  const todasPorPais = new Map<string, any[]>();
   for (const [origen, destinos] of Object.entries<any>(porOrigen)) {
     if (origenesConStock && !origenesConStock.has(origen)) continue;
     for (const [pais, q] of Object.entries<any>(destinos ?? {})) {
@@ -57,6 +80,7 @@ export function envioParaRetador(ficha: any, origenesConStock: Set<string> | nul
       const cuando = Date.parse(String(q.actualizado ?? ""));
       if (!Number.isFinite(cuando)) continue;
       for (const o of q.opciones) {
+        todasPorPais.set(pais, [...(todasPorPais.get(pais) ?? []), { ...o, origen: o?.origen ?? origen }]);
         const precio = precioDeOpcion(o);
         if (precio === null || precio < 0) continue;
         const dias = diasValidos(o);
@@ -73,7 +97,17 @@ export function envioParaRetador(ficha: any, origenesConStock: Set<string> | nul
   const paises = [...mejores.keys()].sort((a, b) => (a === "US" ? -1 : b === "US" ? 1 : a.localeCompare(b)));
   const destinos: DestinoEnvio[] = paises.slice(0, MAX_DESTINOS).map((pais) => {
     const m = mejores.get(pais)!;
-    return { pais, dias_min: m.min, dias_max: m.max, precio_usd: m.precio, gratis: m.gratis };
+    const destino: DestinoEnvio = { pais, dias_min: m.min, dias_max: m.max, precio_usd: m.precio, gratis: m.gratis };
+    if (opciones.conOpciones) {
+      const lista = opcionesQueCompensan(todasPorPais.get(pais) ?? [], opciones.proveedor ?? null);
+      if (lista.length) {
+        destino.opciones = lista.map((o) => ({
+          codigo: o.codigo, etiqueta: o.etiqueta, precio_usd: o.precio_usd, gratis: o.gratis, dias_min: o.dias_min, dias_max: o.dias_max,
+          seguimiento: o.seguimiento, predeterminada: o.predeterminada, mas_rapida: o.mas_rapida,
+        }));
+      }
+    }
+    return destino;
   });
   const masReciente = Math.max(...paises.slice(0, MAX_DESTINOS).map((p) => mejores.get(p)!.cuando));
   return { cotizado_en: new Date(masReciente).toISOString(), destinos };
