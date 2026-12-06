@@ -348,3 +348,23 @@ Reglas:
 - Las opciones son por producto (cotizadas con la variante más barata con existencias). En CJ, si una variante pesa más de un
   20 % que la cotizada, DropshipPilot lo avisa al vendedor (`envioAproximadoEn` en `preparar`); la cotización en vivo de
   Retador al cobrar sigue mandando.
+
+## Ampliación v95 (06/12/2026, decisión de Daniel) — envío EXACTO por variante, métodos que elige el vendedor y envío gratis sumado al precio
+
+1. **Exacto, nunca aproximado.** El envío de una variante solo vale si se cotizó con ESA variante o con una gemela (mismo peso y
+   mismas medidas: el proveedor calcula con esos datos). Si no hay, la variante queda «por cotizar» y no se publica hasta cotizarla
+   (`acciones-usuario` → `cotizar_envio_variantes`, que llama a `envio_variantes` de `cj-catalogo` / `ali-catalogo` y guarda en
+   `ficha.envio.porVariante[vid][almacén][país]`). Ejemplo real (licuadora CJ 05a44f40…): con la cotización de la variante de 320 g
+   todas salían a 9,78 USD a EE. UU.; las reales son 19,29 (660 g) y 33,15 (1.676 g).
+2. **Métodos que ofrece el vendedor** (`metodosEnvio` al publicar: `{ "US": ["CJPacket Sensitive", …] }`). Sin tocar nada, los que
+   compensan; el más barato va SIEMPRE (es el que el comprador ve de entrada). Se guardan en `rawPayload.retador.metodosEnvio`.
+3. **Hacia Retador** (solo con `capacidades.envio_opciones`): `envio.destinos[].opciones` (métodos ofrecidos con el precio de la
+   variante de referencia) y, por variante, `variantes[].envio_pais = { "US": [{ codigo, precio_usd, dias_min, dias_max, predeterminada }] }`
+   con el precio EXACTO de esa variante.
+4. **Envío gratis = sumar el envío al precio** (`sumarEnvio: true` con `envioIncluido`). El precio que pone el vendedor es el del
+   producto; el servidor publica `precio_venta_usd` = el más bajo con el que al vendedor le queda lo mismo con el envío exacto de esa
+   variante al país más caro de los marcados (`precioConEnvioSumado`: producto + envío + la pasarela de lo sumado si la paga el
+   vendedor). Se guarda el precio del producto en `rawPayload.retador.precioProducto` y `envioSumado: true`; quitar todos los países
+   devuelve el precio del producto. Con el envío sumado, el precio automático queda apagado (lo quitaría).
+5. **Al comprador**: «Envío gratis» (nunca «incluido en el precio»). Si elige un método más rápido que el predeterminado, paga solo
+   la DIFERENCIA exacta.
