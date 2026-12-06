@@ -9,7 +9,10 @@
  *    (ver `retador-precio-auto.ts`): sube y baja solo; sin él, el precio nunca se cambia solo;
  *  · stock: se manda solo lo que cambió en el proveedor; las ventas que Retador ya descontó no se pisan al alza;
  *    0 = Retador lo deja agotado solo; desconocido viaja como null (Retador marca «estimado», nunca inventamos nosotros);
- *  · envío y opiniones: solo si cambiaron desde la última vez que se mandaron.
+ *  · envío y opiniones: solo si cambiaron desde la última vez que se mandaron;
+ *  · ENVÍO GRATIS SUMADO AL PRECIO (v96): el precio publicado = precio del PRODUCTO + envío exacto (+ su pasarela). La regla del precio
+ *    automático y la comprobación del mínimo miran el precio del producto; después se vuelve a sumar el envío exacto de HOY. Si solo
+ *    cambió el envío (sube o baja), el precio se ajusta al momento y al céntimo: el comprador nunca paga de más y el vendedor nunca pierde.
  */
 import { liquidacion, precioMinimoPorBase, type BasePrecio, type TarifasRetador } from "./retador-costes.ts";
 import { huellaEnvio, huellaTexto, type EnvioParaRetador } from "./retador-envio.ts";
@@ -63,6 +66,11 @@ export interface EntradaPlan {
   base?: BasePrecio;
   /** Precio automático de este producto (solo si el vendedor lo activó). */
   auto?: { regla: ReglaPrecio; ultimoCambioMs: number | null; ahoraMs: number };
+  /**
+   * Envío gratis sumado al precio: precio del producto por sku y la función que devuelve el precio publicado EXACTO para un precio de
+   * producto (null si hoy falta el envío exacto de esa variante a algún país del envío gratis: entonces no se toca su precio).
+   */
+  envioSumado?: { precioProducto: Map<string, number>; sumar: (sku: string, precioProducto: number) => number | null };
 }
 
 export interface Riesgo {
@@ -90,6 +98,8 @@ export interface CambioPrecio {
 
 export interface PlanSync {
   variantes: { sku: string; stock: number | null }[];
+  /** Con el envío sumado: el precio del producto que queda por sku tras esta sincronización (para guardarlo). */
+  preciosProducto?: Record<string, number>;
   /** Precios que se mandan por el precio automático (solo con el precio automático activado). */
   precios: CambioPrecio[];
   /** Cambios de precio que el sistema NO hace solo (más del 25 %): se avisa y decide el vendedor. */
@@ -130,6 +140,7 @@ export function planificarSincronizacion(e: EntradaPlan): PlanSync {
   const precios: CambioPrecio[] = [];
   const revisiones: CambioPrecio[] = [];
   const riesgos: Riesgo[] = [];
+  const preciosProducto: Record<string, number> = {};
   const stockProveedorNuevo: Record<string, number | null> = {};
   const resumen: string[] = [];
   let bajas = 0;
@@ -153,17 +164,32 @@ export function planificarSincronizacion(e: EntradaPlan): PlanSync {
 
     // ¿Con el coste de hoy, el precio publicado deja de valer? (solo variantes que se pueden vender)
     const stockFinal = enviar !== undefined ? enviar : remota.stock;
-    let precio = remota.precio ?? l.precioActual;
+    const publicado = remota.precio ?? l.precioActual;
+    // Con el envío gratis sumado, la regla y el mínimo miran el precio del PRODUCTO (lo publicado lleva además el envío)
+    const baseSumada = e.envioSumado?.precioProducto.get(l.sku);
+    const sumado = e.envioSumado && typeof baseSumada === "number" ? { base: baseSumada } : null;
+    let precio = sumado ? sumado.base : publicado;
 
     // Precio automático: la regla del vendedor, con sus frenos, mueve el precio cuando cambia el coste
     if (e.auto && act && act.coste && e.tarifas) {
       const d: DecisionPrecio = decidirPrecioAuto({ precioActual: precio, coste: act.coste, tarifas: e.tarifas, regla: e.auto.regla, base: e.base, ultimoCambioMs: e.auto.ultimoCambioMs, ahoraMs: e.auto.ahoraMs });
       const fila: CambioPrecio = { sku: l.sku, titulo: l.titulo, antes: precio, nuevo: "nuevo" in d ? d.nuevo : precio, objetivoRegla: d.objetivo, costeAhora: act.coste.total, urgente: "urgente" in d ? d.urgente : false, cambioPct: "cambioPct" in d ? d.cambioPct : 0 };
       if (d.tipo === "cambiar") {
-        precios.push(fila);
+        if (!sumado) precios.push(fila);
         precio = d.nuevo; // con el precio nuevo ya no hay riesgo de vender por debajo del mínimo
       } else if (d.tipo === "revisar") {
-        revisiones.push(fila);
+        revisiones.push(sumado ? { ...fila, antes: publicado } : fila);
+      }
+    }
+    // Envío sumado: precio publicado = producto (quizá movido por la regla) + envío exacto de HOY. Si cambia algo, se manda al céntimo.
+    if (sumado && e.envioSumado) {
+      const final = e.envioSumado.sumar(l.sku, precio);
+      if (final !== null) {
+        preciosProducto[l.sku] = precio;
+        if (Math.abs(final - publicado) >= 0.005) {
+          const cambioPct = publicado > 0 ? Math.round(((final - publicado) / publicado) * 1000) / 10 : 0;
+          precios.push({ sku: l.sku, titulo: l.titulo, antes: publicado, nuevo: final, objetivoRegla: final, costeAhora: act?.coste?.total ?? 0, urgente: final > publicado, cambioPct });
+        }
       }
     }
 
@@ -182,10 +208,11 @@ export function planificarSincronizacion(e: EntradaPlan): PlanSync {
   if (subidas) resumen.push(`stock repuesto en ${subidas} ${subidas === 1 ? "variante" : "variantes"}`);
   if (retiradas) resumen.push(`${retiradas} ${retiradas === 1 ? "variante retirada" : "variantes retiradas"} por el proveedor (stock 0)`);
   if (desconocidas) resumen.push(`stock desconocido en ${desconocidas} ${desconocidas === 1 ? "variante" : "variantes"}`);
-  if (precios.length) resumen.push(`precio ajustado con tu regla en ${precios.length} ${precios.length === 1 ? "variante" : "variantes"}`);
+  if (precios.length) resumen.push(e.envioSumado ? `precio con el envío gratis recalculado en ${precios.length} ${precios.length === 1 ? "variante" : "variantes"}` : `precio ajustado con tu regla en ${precios.length} ${precios.length === 1 ? "variante" : "variantes"}`);
 
   const plan: PlanSync = {
     variantes,
+    ...(e.envioSumado ? { preciosProducto } : {}),
     precios,
     revisiones,
     pausar: riesgos.length > 0 && e.estadoRemoto !== "pausado",

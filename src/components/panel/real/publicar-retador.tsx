@@ -164,16 +164,14 @@ export function PublicarEnRetador({ itemId, titulo, categoriaProveedor, onClose 
     const porPais = paisesIncluido.map((pais) => ({ pais, envio: v.enviosPais![pais], neto: liquidacionEnvioIncluido(r.precio, v.coste!.producto, v.enviosPais![pais], prep.tarifas!).neto }));
     return { publicado: r.precio, envio: peor!.envio, paisEnvio: peor!.pais, neto: r.neto, porPais };
   };
-  const paisesSinEnvio = paisesIncluido.filter((pais) => marcadas.some((v) => typeof v.enviosPais?.[pais] !== 'number'));
   /** Variantes que necesitan su envío EXACTO (a EE. UU. para poder publicarse, o a los países con envío gratis). */
   const porCotizar = useMemo(() => {
     if (!prep) return [] as { vid: string; paises: string[] }[];
     const salida: { vid: string; paises: string[] }[] = [];
+    const necesarios = [...new Set(['US', ...paisesIncluido.map((p) => (p === 'CU' ? 'US' : p))])];
     for (const v of prep.variantes) {
-      if (!v.vid || v.stock === 0) continue;
-      const faltaUS = !v.coste && v.faltan.some((f) => f.includes('envío exacto'));
-      const faltanGratis = elegidas[v.sku] ? paisesIncluido.filter((p) => typeof v.enviosPais?.[p] !== 'number' && p !== 'CU') : [];
-      const paises = [...new Set([...(faltaUS ? ['US'] : []), ...faltanGratis, ...(paisesIncluido.includes('CU') && elegidas[v.sku] && typeof v.enviosPais?.CU !== 'number' ? ['US'] : [])])];
+      if (!v.vid || v.stock === 0 || !elegidas[v.sku]) continue;
+      const paises = necesarios.filter((p) => typeof v.enviosPais?.[p] !== 'number' || (p === 'US' && paisesIncluido.includes('CU') && typeof v.enviosPais?.CU !== 'number'));
       if (paises.length) salida.push({ vid: v.vid, paises });
     }
     return salida;
@@ -212,7 +210,6 @@ export function PublicarEnRetador({ itemId, titulo, categoriaProveedor, onClose 
   if (marcadas.length > maxVariantes) problemas.push(`Has elegido ${marcadas.length} variantes y Retador admite ${maxVariantes} como máximo: quita ${marcadas.length - maxVariantes}.`);
   if (sinPrecio.length) problemas.push('Pon un precio válido a todas las variantes elegidas.');
   if (perdidas.length) problemas.push('Hay variantes por debajo del precio mínimo o con las que perderías dinero. Sube el precio al mínimo que se indica.');
-  if (paisesSinEnvio.length) problemas.push(`Falta el envío exacto a ${paisesSinEnvio.map(nombrePais).join(', ')} de alguna variante elegida: pulsa «Cotizar el envío exacto» o quita ese país del envío gratis.`);
   if (!cat || !subcat) problemas.push('Elige categoría y subcategoría.');
   if (!tituloEdit.trim()) problemas.push('Escribe el título.');
   if (tituloEdit.length > 150) problemas.push('El título pasa de 150 caracteres.');
@@ -260,7 +257,7 @@ export function PublicarEnRetador({ itemId, titulo, categoriaProveedor, onClose 
         itemId,
         cat,
         subcat,
-        precioAuto: precioAuto && !paisesIncluido.length,
+        precioAuto,
         ...(admiteEnvioIncluido && paisesIncluido.length ? { envioIncluido: paisesIncluido, sumarEnvio: true } : {}),
         metodosEnvio: metodos,
         variantes: marcadas.map((v) => ({ sku: v.sku, precioVentaUsd: Number(precios[v.sku]) })),
@@ -390,14 +387,16 @@ export function PublicarEnRetador({ itemId, titulo, categoriaProveedor, onClose 
                 </div>
                 {/* Envío EXACTO por variante: nunca se estima con el de otra variante */}
                 {porCotizar.length > 0 && (
-                  <div className="space-y-1.5 rounded-lg border border-amber-400/30 bg-amber-400/[0.06] p-2.5 text-[12px]">
+                  <div className="space-y-1.5 rounded-lg border border-white/10 bg-white/[0.03] p-2.5 text-[12px]">
                     <p>
-                      <b>{porCotizar.length === 1 ? '1 variante necesita' : `${porCotizar.length} variantes necesitan`} su envío exacto</b> (pesan o miden distinto de la que se cotizó). Se cotiza con el
-                      proveedor variante por variante; las del mismo peso y medidas cuentan como una. Gasta de tus cotizaciones de envío del plan.
+                      {porCotizar.length === 1 ? '1 variante elegida necesita' : `${porCotizar.length} variantes elegidas necesitan`} su envío exacto (pesan o miden distinto de la que ya se cotizó).
+                      <b> Se cotiza solo al publicar</b>, con tus cotizaciones de envío del plan (las del mismo peso y medidas cuentan como una).
                     </p>
-                    <Button size="sm" variant="outline" onClick={cotizarExacto} disabled={cotizando !== null}>
-                      {cotizando ? <Loader2 className="size-4 animate-spin" /> : null} Cotizar el envío exacto
-                    </Button>
+                    {paisesIncluido.length > 0 && (
+                      <Button size="sm" variant="outline" onClick={cotizarExacto} disabled={cotizando !== null || enviando}>
+                        {cotizando ? <Loader2 className="size-4 animate-spin" /> : null} Ver ya el precio exacto con el envío gratis
+                      </Button>
+                    )}
                     {cotizando && <p className="text-muted-foreground">{cotizando}</p>}
                   </div>
                 )}
@@ -509,7 +508,7 @@ export function PublicarEnRetador({ itemId, titulo, categoriaProveedor, onClose 
                                 <span className="block text-muted-foreground">
                                   {v.coste.sinEnvio ? (
                                     <>
-                                      Producto <b className="text-foreground">{usd(v.coste.producto)}</b> · envío sin estimar (Retador lo cotiza al comprar)
+                                      Producto <b className="text-foreground">{usd(v.coste.producto)}</b> · envío exacto: se cotiza al publicar
                                     </>
                                   ) : (
                                     <>
@@ -562,7 +561,7 @@ export function PublicarEnRetador({ itemId, titulo, categoriaProveedor, onClose 
                                 const sum = conEnvioSumado(v);
                                 if (!sum) return null;
                                 if ('falta' in sum) return (
-                                  <p className="text-amber-300">Falta el envío exacto de esta variante a {nombrePais(sum.falta as string)}: pulsa «Cotizar el envío exacto».</p>
+                                  <p className="text-muted-foreground">El precio con el envío gratis a {nombrePais(sum.falta as string)} se calcula al publicar, con el envío exacto de esta variante.</p>
                                 );
                                 return (
                                   <div className="rounded-md border border-emerald-400/25 bg-emerald-400/[0.06] p-2 text-emerald-200">
@@ -726,10 +725,10 @@ export function PublicarEnRetador({ itemId, titulo, categoriaProveedor, onClose 
           {problemas.length > 0 && prep && !hecho && !prep.yaPublicado && <p className="text-[11px] text-amber-300">{problemas[0]}</p>}
           {prep && !hecho && !prep.yaPublicado && (
             <label className="flex items-start gap-2 text-[12px]">
-              <input type="checkbox" className="mt-0.5 size-3.5 accent-indigo-500" checked={precioAuto && !paisesIncluido.length} disabled={paisesIncluido.length > 0} onChange={(e) => setPrecioAuto(e.target.checked)} />
+              <input type="checkbox" className="mt-0.5 size-3.5 accent-indigo-500" checked={precioAuto} onChange={(e) => setPrecioAuto(e.target.checked)} />
               <span>
                 <strong>Precio automático:</strong> cuando cambie el coste del proveedor, mi precio sube o baja solo con mi regla de precios (con frenos para que no baile; lo puedes apagar cuando quieras).
-                {paisesIncluido.length > 0 && <span className="block text-muted-foreground">Con el envío gratis sumado al precio todavía no se puede usar: quítalo si prefieres el precio automático.</span>}
+                {paisesIncluido.length > 0 && <span className="block text-muted-foreground">Con el envío gratis: la regla mueve el precio del producto y se le vuelve a sumar el envío exacto; si cambia el envío, el precio se ajusta al céntimo.</span>}
               </span>
             </label>
           )}
@@ -739,7 +738,7 @@ export function PublicarEnRetador({ itemId, titulo, categoriaProveedor, onClose 
             </Button>
           ) : (
             <Button className="w-full" variant="gradient" disabled={enviando || !prep || problemas.length > 0 || Boolean(prep?.yaPublicado)} onClick={() => void publicar()}>
-              {enviando ? <Loader2 className="animate-spin" /> : null} Publicar en Retador
+              {enviando ? <Loader2 className="animate-spin" /> : null} {porCotizar.length ? 'Cotizar el envío exacto y publicar' : 'Publicar en Retador'}
             </Button>
           )}
         </footer>

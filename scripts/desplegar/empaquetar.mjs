@@ -9,7 +9,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const funcion = process.argv[2];
-const admitidas = ['retador-tienda', 'mcp', 'acciones-usuario', 'ali-catalogo', 'cj-catalogo'];
+const admitidas = ['retador-tienda', 'mcp', 'acciones-usuario', 'ali-catalogo', 'cj-catalogo', 'monitor-proveedor'];
 if (!admitidas.includes(funcion)) {
   console.error(`Indica la función: ${admitidas.join(' | ')}`);
   process.exit(1);

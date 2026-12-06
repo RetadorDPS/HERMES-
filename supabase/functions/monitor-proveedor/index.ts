@@ -22,7 +22,9 @@
  *
  * MANTENIMIENTO (con lo que sobre de presupuesto, poco a poco):
  *   · cada 14 días se completa de nuevo la ficha (así se renuevan las opiniones y los datos) — como mucho 2 por vuelta;
- *   · el envío por país: las cotizaciones de más de 5 días se renuevan (EE. UU. primero), como mucho 2 países por producto y vuelta.
+ *   · el envío por país: las cotizaciones de más de 5 días se renuevan (EE. UU. primero), como mucho 2 países por producto y vuelta;
+ *   · v96: en los productos con ENVÍO GRATIS SUMADO AL PRECIO se renueva además el envío EXACTO de cada variante publicada a esos países
+ *     (`envio_variantes`): así `retador-tienda` vuelve a sumar el envío de hoy y el precio queda al céntimo (sube o baja).
  *
  * Quién puede llamarla: el barrido programado (clave `monitor_secreto` del almacén de secretos) o el administrador con su sesión.
  */
@@ -109,7 +111,7 @@ Deno.serve(async (req) => {
     const tipoDe = new Map<string, string>((proveedores ?? []).map((p: any) => [String(p.id), String(p.type)]));
     const { data: productos } = await servicio
       .from("Product")
-      .select("id,userId,storeId,supplierId,supplierProductId,storeProductId,status,stockTotal,createdAt")
+      .select("id,userId,storeId,supplierId,supplierProductId,storeProductId,status,stockTotal,createdAt,rawPayload")
       .eq("isMonitored", true)
       .in("status", ["ACTIVE", "OUT_OF_STOCK", "PAUSED"])
       .not("supplierProductId", "is", null)
@@ -214,6 +216,8 @@ Deno.serve(async (req) => {
       return { usadas, tope, holgado: usadas < tope, urgenteCabe: usadas < tope * 1.1 };
     };
 
+    const conEnvioGratis = (g: Grupo) => g.productos.some((p: any) => p.rawPayload?.retador?.envioSumado === true);
+
     // ── Revisión: un proveedor detrás de otro, en lotes de 3 productos, mientras haya tiempo y presupuesto ──
     const hechosEstaVuelta = new Set<string>();
     for (const provider of Object.keys(FUNCION)) {
@@ -221,7 +225,7 @@ Deno.serve(async (req) => {
       // Aunque no toque revisar ningún precio, puede tocar el mantenimiento (ficha de hace 14 días o envío viejo)
       const haceFaltaMantenimiento = completos.some((g) => {
         const m = ((g.item.rawPayload ?? {}) as any).monitor ?? {};
-        return g.provider === provider && g.nivel !== "ocioso" && (ahora - aMs(m.fichaCompletaEn) > FICHA_COMPLETA_CADA_MS || ahora - aMs(m.envioRevisadoEn) > ENVIO_VIEJO_MS);
+        return g.provider === provider && (g.nivel !== "ocioso" || conEnvioGratis(g)) && (ahora - aMs(m.fichaCompletaEn) > FICHA_COMPLETA_CADA_MS || ahora - aMs(m.envioRevisadoEn) > ENVIO_VIEJO_MS);
       });
       if (!delProveedor.length && !haceFaltaMantenimiento) continue;
       const { data: turno } = await servicio.rpc("tomar_turno_proveedor", { p_proveedor: provider, p_segundos: 160 });
@@ -271,7 +275,8 @@ Deno.serve(async (req) => {
         // ── Mantenimiento con lo que sobre (opiniones cada 14 días y envío viejo), solo con este proveedor y su turno ──
         if (!resumen.proveedoresEnReposo.includes(provider) && Date.now() - inicio < PRESUPUESTO_PROVEEDOR_MS) {
           const marca = (g: Grupo) => ((g.item.rawPayload ?? {}) as any).monitor ?? {};
-          const delMismo = completos.filter((g) => g.provider === provider && g.nivel !== "ocioso").sort((a, b) => ORDEN_NIVEL[a.nivel] - ORDEN_NIVEL[b.nivel]);
+          // Los productos con envío gratis sumado al precio se mantienen aunque no se vendan (hay dinero en juego: el precio lleva el envío)
+          const delMismo = completos.filter((g) => g.provider === provider && (g.nivel !== "ocioso" || conEnvioGratis(g))).sort((a, b) => ORDEN_NIVEL[a.nivel] - ORDEN_NIVEL[b.nivel]);
           // a) Ficha completa de nuevo cada 14 días: renueva opiniones y datos
           const fichas = delMismo.filter((g) => ahora - aMs(marca(g).fichaCompletaEn) > FICHA_COMPLETA_CADA_MS).slice(0, MAX_FICHAS_POR_VUELTA);
           for (const g of fichas) {
@@ -298,14 +303,31 @@ Deno.serve(async (req) => {
               }
             }
             const paises = [...new Map(viejos.sort((a, b) => (a.pais === "US" ? -1 : b.pais === "US" ? 1 : a.en - b.en)).map((v) => [v.pais, v])).keys()].slice(0, MAX_PAISES_ENVIO);
+            let sincronizar = false;
             if (paises.length) {
               const json = await llamarProveedor(provider, { accion: "envio", ids: [g.item.id], paises, forzar: true });
               if (json?.ok) {
                 resumen.enviosRenovados += paises.length;
-                sumarSync(await sincronizarConRetador(urlSupabase, claveServicio, g.productos, {}, inicio));
+                sincronizar = true;
               }
               if (json.__limite) break;
             }
+            // Envío gratis sumado al precio: el envío EXACTO de cada variante publicada a esos países (lo de más de 24 h se vuelve a pedir)
+            const conGratis = g.productos.filter((p: any) => p.rawPayload?.retador?.envioSumado === true && Array.isArray(p.rawPayload?.retador?.envioIncluido) && p.rawPayload.retador.envioIncluido.length);
+            if (conGratis.length && Date.now() - inicio < PRESUPUESTO_PROVEEDOR_MS && (await presupuesto(provider)).holgado) {
+              const paisesGratis = [...new Set(["US", ...conGratis.flatMap((p: any) => p.rawPayload.retador.envioIncluido.map((x: string) => (x === "CU" ? "US" : x)))])].slice(0, 12);
+              const { data: vs } = await servicio.from("ProductVariant").select("supplierVariantId").in("productId", conGratis.map((p: any) => p.id)).eq("isActive", true);
+              const vids = [...new Set((vs ?? []).map((v: any) => v.supplierVariantId).filter(Boolean).map(String))].slice(0, 40);
+              if (vids.length) {
+                const json = await llamarProveedor(provider, { accion: "envio_variantes", id: g.item.id, vids, paises: paisesGratis });
+                if (json?.ok && Number(json.cotizadas ?? 0) > 0) {
+                  resumen.enviosRenovados += Number(json.cotizadas);
+                  sincronizar = true;
+                }
+                if (json.__limite) break;
+              }
+            }
+            if (sincronizar) sumarSync(await sincronizarConRetador(urlSupabase, claveServicio, g.productos, {}, inicio));
             // Se anota la revisión (aunque no hubiera nada viejo) para no volver a mirarlo en cada vuelta; si aún quedan países viejos, se mira antes
             const aunQuedan = viejos.length > paises.length;
             await servicio.from("CatalogItem").update({ rawPayload: { ...((g.item.rawPayload ?? {}) as any), monitor: { ...marca(g), envioRevisadoEn: aunQuedan ? iso(-ENVIO_VIEJO_MS + 3_600_000) : iso() } } }).eq("id", g.item.id);

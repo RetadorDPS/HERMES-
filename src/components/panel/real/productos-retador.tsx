@@ -344,7 +344,7 @@ export function ProductosRetador({ tienda }: { tienda: TiendaRetador }) {
                   <p className="text-[11.5px] text-muted-foreground">
                     Se suma el envío exacto de cada variante al precio del producto y en los países que marques el comprador ve «Envío gratis». Tu ganancia
                     no cambia. Si quitas todos los países, el precio vuelve a ser el del producto. Hace falta el envío exacto de cada variante a ese país; si
-                    falta, te dirá cuál. Mientras tenga envío gratis, el precio automático queda apagado.
+                    falta, te dirá cuál. Si cambia el envío, el precio se ajusta solo al céntimo; con el precio automático, la regla mueve el precio del producto y se le suma el envío.
                   </p>
                   <div className="flex flex-wrap gap-1.5">
                     {PAISES_ENVIO_INCLUIDO.map((c) => {
@@ -420,10 +420,13 @@ function EditorProducto({
   alCancelar: () => void;
   alGuardar: (v: { sku: string; precioVentaUsd?: number; stock?: number }[]) => void;
 }) {
+  // Con el envío gratis sumado, se edita el precio del PRODUCTO; el servidor le vuelve a sumar el envío exacto (nunca se cobra de más)
+  const sumado = producto.precioProducto !== null;
+  const baseDe = (v: { sku: string; sellingPrice: number }) => (sumado && typeof producto.precioProducto![v.sku] === 'number' ? producto.precioProducto![v.sku] : v.sellingPrice);
   // Con el coste de hoy ya no vale tu precio: se propone el mínimo (tú decides si cobras más) y las cuentas usan el coste actual
   const riesgoDe = (sku: string) => producto.precioEnRiesgo?.variantes.find((r) => r.sku === sku);
   const [precios, setPrecios] = useState<Record<string, string>>(() =>
-    Object.fromEntries(producto.variantes.map((v) => [v.sku, (riesgoDe(v.sku) ? riesgoDe(v.sku)!.minimoUsd : v.sellingPrice).toFixed(2)])),
+    Object.fromEntries(producto.variantes.map((v) => [v.sku, (riesgoDe(v.sku) ? riesgoDe(v.sku)!.minimoUsd : baseDe(v)).toFixed(2)])),
   );
   const [stocks, setStocks] = useState<Record<string, string>>(() => Object.fromEntries(producto.variantes.map((v) => [v.sku, String(v.stock)])));
 
@@ -432,7 +435,7 @@ function EditorProducto({
       const precio = Number(precios[v.sku]);
       const stock = Number(stocks[v.sku]);
       const c: { sku: string; precioVentaUsd?: number; stock?: number } = { sku: v.sku };
-      if (Number.isFinite(precio) && precio > 0 && Math.abs(precio - v.sellingPrice) >= 0.005) c.precioVentaUsd = Math.round(precio * 100) / 100;
+      if (Number.isFinite(precio) && precio > 0 && Math.abs(precio - baseDe(v)) >= 0.005) c.precioVentaUsd = Math.round(precio * 100) / 100;
       if (Number.isInteger(stock) && stock >= 0 && stock !== v.stock) c.stock = stock;
       return c;
     })
@@ -454,7 +457,7 @@ function EditorProducto({
             <p className="truncate font-medium">{v.title}</p>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <label className="flex items-center gap-1.5">
-                Precio
+                {sumado ? 'Precio del producto' : 'Precio'}
                 <Input inputMode="decimal" className="h-8 w-24" value={precios[v.sku]} onChange={(e) => setPrecios((x) => ({ ...x, [v.sku]: e.target.value.replace(',', '.') }))} aria-label={`Precio de ${v.title}`} />
                 USD
               </label>
@@ -464,6 +467,7 @@ function EditorProducto({
               </label>
               {liq && <span className={cn('font-medium', liq.neto < 0 ? 'text-rose-300' : 'text-emerald-300')}>Te quedan {usd(liq.neto)} netos</span>}
             </div>
+            {sumado && <p className="text-[11px] text-muted-foreground">Con el envío gratis, el comprador ve {usd(v.sellingPrice)}: el precio del producto más el envío exacto, que se suma solo al guardar.</p>}
             {riesgo && <p className="text-[11px] text-amber-300">Mínimo con el coste de hoy: {usd(riesgo.minimoUsd)}. Te lo hemos puesto como punto de partida; puedes cobrar más.</p>}
             {v.stockVerificado === false && <p className="text-[11px] text-amber-300">El stock es una estimación de Retador, no un dato del proveedor.</p>}
           </div>

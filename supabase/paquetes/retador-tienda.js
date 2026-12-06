@@ -900,6 +900,7 @@ function planificarSincronizacion(e) {
   const precios = [];
   const revisiones = [];
   const riesgos = [];
+  const preciosProducto = {};
   const stockProveedorNuevo = {};
   const resumen = [];
   let bajas = 0;
@@ -920,15 +921,28 @@ function planificarSincronizacion(e) {
       else subidas += 1;
     }
     const stockFinal = enviar !== void 0 ? enviar : remota.stock;
-    let precio = remota.precio ?? l.precioActual;
+    const publicado = remota.precio ?? l.precioActual;
+    const baseSumada = e.envioSumado?.precioProducto.get(l.sku);
+    const sumado = e.envioSumado && typeof baseSumada === "number" ? { base: baseSumada } : null;
+    let precio = sumado ? sumado.base : publicado;
     if (e.auto && act && act.coste && e.tarifas) {
       const d = decidirPrecioAuto({ precioActual: precio, coste: act.coste, tarifas: e.tarifas, regla: e.auto.regla, base: e.base, ultimoCambioMs: e.auto.ultimoCambioMs, ahoraMs: e.auto.ahoraMs });
       const fila = { sku: l.sku, titulo: l.titulo, antes: precio, nuevo: "nuevo" in d ? d.nuevo : precio, objetivoRegla: d.objetivo, costeAhora: act.coste.total, urgente: "urgente" in d ? d.urgente : false, cambioPct: "cambioPct" in d ? d.cambioPct : 0 };
       if (d.tipo === "cambiar") {
-        precios.push(fila);
+        if (!sumado) precios.push(fila);
         precio = d.nuevo;
       } else if (d.tipo === "revisar") {
-        revisiones.push(fila);
+        revisiones.push(sumado ? { ...fila, antes: publicado } : fila);
+      }
+    }
+    if (sumado && e.envioSumado) {
+      const final = e.envioSumado.sumar(l.sku, precio);
+      if (final !== null) {
+        preciosProducto[l.sku] = precio;
+        if (Math.abs(final - publicado) >= 5e-3) {
+          const cambioPct = publicado > 0 ? Math.round((final - publicado) / publicado * 1e3) / 10 : 0;
+          precios.push({ sku: l.sku, titulo: l.titulo, antes: publicado, nuevo: final, objetivoRegla: final, costeAhora: act?.coste?.total ?? 0, urgente: final > publicado, cambioPct });
+        }
       }
     }
     if (!act || !act.coste || !e.tarifas || stockFinal === 0) continue;
@@ -945,9 +959,10 @@ function planificarSincronizacion(e) {
   if (subidas) resumen.push(`stock repuesto en ${subidas} ${subidas === 1 ? "variante" : "variantes"}`);
   if (retiradas) resumen.push(`${retiradas} ${retiradas === 1 ? "variante retirada" : "variantes retiradas"} por el proveedor (stock 0)`);
   if (desconocidas) resumen.push(`stock desconocido en ${desconocidas} ${desconocidas === 1 ? "variante" : "variantes"}`);
-  if (precios.length) resumen.push(`precio ajustado con tu regla en ${precios.length} ${precios.length === 1 ? "variante" : "variantes"}`);
+  if (precios.length) resumen.push(e.envioSumado ? `precio con el envío gratis recalculado en ${precios.length} ${precios.length === 1 ? "variante" : "variantes"}` : `precio ajustado con tu regla en ${precios.length} ${precios.length === 1 ? "variante" : "variantes"}`);
   const plan = {
     variantes,
+    ...e.envioSumado ? { preciosProducto } : {},
     precios,
     revisiones,
     pausar: riesgos.length > 0 && e.estadoRemoto !== "pausado",
@@ -1186,7 +1201,6 @@ function prepararVariantes(ficha, proveedor, tarifas) {
     const bloqueos = [];
     if (existencias.total === null) bloqueos.push("existencias (el proveedor no informa su stock)");
     else if (existencias.total <= 0) bloqueos.push(proveedor === "cj" ? "existencias (sin stock ni en el almacén de CJ ni en fábrica)" : "existencias (el proveedor no tiene unidades de esta variante)");
-    else if (!hubVariante) bloqueos.push(proveedor === "cj" ? "el envío exacto de esta variante a EE. UU. desde el almacén que tiene el stock (cotízalo)" : "el envío exacto de esta variante a EE. UU. (cotízalo)");
     const costeCalculado = costeParaPublicar(entrada);
     const faltan = bloqueos.length ? bloqueos : faltanParaPublicar(entrada);
     const coste = bloqueos.length ? null : costeCalculado;
@@ -1532,13 +1546,45 @@ function precioConEnvioDeVariante(v, precioProducto, paises, tarifas) {
   if (!peor) return { precio: precioProducto, envio: 0, pais: "" };
   return { precio: precioConEnvioSumado(precioProducto, v.coste.producto, peor.envio, tarifas).precio, ...peor };
 }
+async function cotizarEnvioExacto(uid, itemId, vids, paises) {
+  try {
+    const r = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/acciones-usuario`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}`, "x-usuario": uid },
+      body: JSON.stringify({ accion: "cotizar_envio_variantes", itemId, variantes: vids.slice(0, 100), paises }),
+      signal: AbortSignal.timeout(13e4)
+    });
+    const d = await r.json().catch(() => null);
+    if (!d?.ok) return { ok: false, error: String(d?.error ?? "el proveedor no respondió"), codigo: d?.codigo };
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "el proveedor tardó demasiado en responder (no se ha gastado nada de tu cupo)" };
+  }
+}
+function envioSumadoDe(previo, hoyPorSku, tarifas) {
+  const paises = Array.isArray(previo?.envioIncluido) ? previo.envioIncluido : [];
+  if (previo?.envioSumado !== true || !paises.length || !tarifas) return null;
+  const precioProducto = new Map(Object.entries(previo.precioProducto ?? {}).map(([k, v]) => [k, Number(v)]).filter(([, v]) => Number.isFinite(v)));
+  const sumar = (sku, base) => {
+    const v = hoyPorSku.get(sku);
+    if (!v?.coste) return null;
+    try {
+      return precioConEnvioDeVariante(v, base, paises, tarifas).precio;
+    } catch {
+      return null;
+    }
+  };
+  return { paises, precioProducto, sumar };
+}
 async function accionPublicar(uid, cuerpo) {
   const tienda = await tiendaPropia(uid, cuerpo.storeId);
   const cfg = await conRetador(tienda, "config");
   await guardarConfig(tienda, cfg);
   const tarifas = tarifasDeConfig(cfg);
   if (!tarifas) throw new ErrorApp("config_incompleta", "Retador no ha enviado sus tarifas, así que no se puede calcular tu beneficio. Inténtalo más tarde.");
-  const { item, ficha, proveedor } = await leerCatalogo(cuerpo.itemId);
+  const leido = await leerCatalogo(cuerpo.itemId);
+  const { item, proveedor } = leido;
+  let ficha = leido.ficha;
   const cat = String(cuerpo.cat ?? "");
   const categoria = (cfg.categorias ?? []).find((c) => c.cat === cat);
   if (!categoria) throw new ErrorApp("datos_invalidos", "Elige una categoría de Retador", { campo: "cat" });
@@ -1547,7 +1593,23 @@ async function accionPublicar(uid, cuerpo) {
   const elegidas = Array.isArray(cuerpo.variantes) ? cuerpo.variantes : [];
   const maxVariantes = maxVariantesDe(cfg);
   if (!elegidas.length || elegidas.length > maxVariantes) throw new ErrorApp("datos_invalidos", `Elige entre 1 y ${maxVariantes} variantes`, { campo: "variantes" });
-  const { variantes } = prepararVariantes(ficha, proveedor, tarifas);
+  let { variantes } = prepararVariantes(ficha, proveedor, tarifas);
+  const gratisPedido = paisesEnvioIncluido(cuerpo.envioIncluido) ?? [];
+  const necesarios = [.../* @__PURE__ */ new Set(["US", ...gratisPedido.map((x) => x === "CU" ? "US" : x)])];
+  const elegidasSku = new Set(elegidas.map((e) => String(e?.sku ?? "")));
+  const sinExacto = variantes.filter((v) => elegidasSku.has(v.sku) && v.vid && v.stock !== 0 && necesarios.some((x) => typeof v.enviosPais[x] !== "number"));
+  if (sinExacto.length) {
+    const r = await cotizarEnvioExacto(uid, item.id, sinExacto.map((v) => v.vid), necesarios);
+    if (!r.ok) throw new ErrorApp(r.codigo === "cuota" ? "cuota" : "faltan_datos", `Para publicar hace falta el envío exacto de ${sinExacto.length === 1 ? `«${sinExacto[0].nombre}»` : `${sinExacto.length} variantes`} y no se pudo cotizar: ${r.error}`);
+    ficha = (await leerCatalogo(cuerpo.itemId)).ficha;
+    variantes = prepararVariantes(ficha, proveedor, tarifas).variantes;
+    const siguen = variantes.filter((v) => elegidasSku.has(v.sku) && necesarios.some((x) => typeof v.enviosPais[x] !== "number"));
+    if (siguen.length) {
+      const v = siguen[0];
+      const pais = necesarios.find((x) => typeof v.enviosPais[x] !== "number");
+      throw new ErrorApp("sin_envio", `El proveedor no envía «${v.nombre}» a ${pais}${siguen.length > 1 ? ` (y ${siguen.length - 1} variante${siguen.length > 2 ? "s" : ""} más)` : ""}. Quita esa variante${pais === "US" ? "" : " o ese país del envío gratis"} y vuelve a publicar.`, { sku: v.sku, pais });
+    }
+  }
   const porSku = new Map(variantes.map((v) => [v.sku, v]));
   const vistos = /* @__PURE__ */ new Set();
   const lineas = elegidas.map((e) => {
@@ -1566,7 +1628,6 @@ async function accionPublicar(uid, cuerpo) {
   const envioIncluido = paisesEnvioIncluido(cuerpo.envioIncluido);
   if (envioIncluido === null) throw new ErrorApp("datos_invalidos", "Los países de envío gratis no son válidos (códigos de 2 letras, como mucho 20).", { campo: "envioIncluido" });
   const sumarEnvio = cuerpo.sumarEnvio === true && envioIncluido.length > 0;
-  if (sumarEnvio && cuerpo.precioAuto === true) throw new ErrorApp("datos_invalidos", "El precio automático todavía no se puede usar con el envío gratis sumado al precio: elige uno de los dos.", { campo: "precioAuto" });
   if (envioIncluido.length) {
     if (cfg.capacidades?.envio_incluido !== true) throw new ErrorApp("envio_incluido_no_disponible", "Retador todavía no admite el envío gratis para el comprador.");
     if (sumarEnvio) for (const l of lineas) l.precio = precioConEnvioDeVariante(l.v, l.precioProducto, envioIncluido, tarifas).precio;
@@ -1782,7 +1843,8 @@ async function accionActualizar(uid, cuerpo) {
   }
   const incluidosPrevios = Array.isArray(p.rawPayload?.retador?.envioIncluido) ? p.rawPayload.retador.envioIncluido : [];
   const pideIncluido = cuerpo.envioIncluido !== void 0;
-  const sumandoEnvio = pideIncluido && cuerpo.sumarEnvio === true;
+  const cambiaPrecioAntes = Array.isArray(cuerpo.variantes) && cuerpo.variantes.some((x) => x?.precioVentaUsd !== void 0);
+  const sumandoEnvio = pideIncluido && cuerpo.sumarEnvio === true || !pideIncluido && cambiaPrecioAntes && p.rawPayload?.retador?.envioSumado === true;
   const precioProductoNuevo = {};
   const cambiaPrecio = Array.isArray(cuerpo.variantes) && cuerpo.variantes.some((x) => x?.precioVentaUsd !== void 0);
   let incluidoNuevo = null;
@@ -1898,12 +1960,13 @@ async function accionActualizar(uid, cuerpo) {
   if (incluidoNuevo) parche.envioIncluido = Array.isArray(remoto.envio_incluido) ? remoto.envio_incluido : incluidoNuevo;
   if (sumandoEnvio) {
     parche.precioProducto = Object.keys(precioProductoNuevo).length ? precioProductoNuevo : null;
-    parche.envioSumado = incluidoNuevo && incluidoNuevo.length ? true : null;
+    parche.envioSumado = pideIncluido ? incluidoNuevo && incluidoNuevo.length ? true : null : true;
   }
   const precioAMano = Array.isArray(cuerpo.variantes) && cuerpo.variantes.some((x) => x?.precioVentaUsd !== void 0);
   const autoPrevio = p.rawPayload?.retador?.autoPrecio;
-  const autoApagado = (precioAMano || sumandoEnvio && Boolean(incluidoNuevo?.length)) && autoPrevio?.activo === true;
-  if (autoApagado) parche.autoPrecio = { ...autoPrevio, activo: false, apagadoPor: sumandoEnvio ? "envio_gratis" : "vendedor", en: ahora() };
+  const autoApagado = precioAMano && autoPrevio?.activo === true;
+  if (autoApagado) parche.autoPrecio = { ...autoPrevio, activo: false, apagadoPor: "vendedor", en: ahora() };
+  else if (autoPrevio?.activo === true && sumandoEnvio && !precioAMano) parche.autoPrecio = { ...autoPrevio, precios: Object.fromEntries((remoto.variantes ?? []).filter((v) => typeof v.precio_venta_usd === "number").map((v) => [String(v.sku), v.precio_venta_usd])) };
   if (Object.keys(parche).length) await fusionarRetador(p.id, parche);
   await registrar(uid, tienda.id, p.id, "PRICE_UPDATE", "SUCCESS", `Actualizado en Retador (${cambios.join("; ")})`, {
     cambios,
@@ -2027,7 +2090,7 @@ async function accionSincronizar(uid, cuerpo) {
   const { data: locales } = await servicio.from("ProductVariant").select("sku,title,stock,stockVerificado,sellingPrice,costPrice,shippingCost").eq("productId", p.id).eq("isActive", true);
   const propias = locales ?? [];
   await aplicarRemotoALocal(p.id, fila);
-  let auto = previo.autoPrecio?.activo === true && previo.envioSumado !== true ? previo.autoPrecio : null;
+  let auto = previo.autoPrecio?.activo === true ? previo.autoPrecio : null;
   if (auto) {
     const referencia = auto.precios ?? {};
     const movido = (fila.variantes ?? []).find((v) => {
@@ -2046,6 +2109,7 @@ async function accionSincronizar(uid, cuerpo) {
   const hoyPorSku = new Map(hoy.map((v) => [v.sku, v]));
   const skusPropios = new Set(propias.map((v) => v.sku));
   const envioHoy = admiteEnvio ? envioDeVariantes(cat.ficha, cat.proveedor, hoy.filter((v) => skusPropios.has(v.sku)), cfg.capacidades?.envio_opciones === true, previo.metodosEnvio ?? null) : null;
+  const envioSumadoSync = envioSumadoDe(previo, hoyPorSku, tarifas);
   const plan = planificarSincronizacion({
     locales: propias.map((l) => ({
       sku: l.sku,
@@ -2066,7 +2130,9 @@ async function accionSincronizar(uid, cuerpo) {
     resenas: admiteResenas ? resenasParaRetador(cat.ficha, cat.proveedor) : null,
     huellaResenasPrevia: previo.resenasHash ?? null,
     base: previo.precioBase === "producto" ? "producto" : "total",
-    ...auto && reglaAuto ? { auto: { regla: reglaAuto.regla, ultimoCambioMs: auto.ultimoCambio ? Date.parse(auto.ultimoCambio) : null, ahoraMs: Date.now() } } : {}
+    ...auto && reglaAuto ? { auto: { regla: reglaAuto.regla, ultimoCambioMs: auto.ultimoCambio ? Date.parse(auto.ultimoCambio) : null, ahoraMs: Date.now() } } : {},
+    // Envío gratis sumado (v96): regla y mínimo sobre el precio del producto; después se suma el envío EXACTO de hoy
+    ...envioSumadoSync ? { envioSumado: { precioProducto: envioSumadoSync.precioProducto, sumar: envioSumadoSync.sumar } } : {}
   });
   const riesgoActual = plan.riesgos.length ? { desde: previo.precioEnRiesgo?.desde ?? ahora(), pausadoSolo: plan.pausar || previo.precioEnRiesgo?.pausadoSolo === true, variantes: plan.riesgos } : null;
   const mismoRiesgo = Boolean(previo.precioEnRiesgo) && JSON.stringify((previo.precioEnRiesgo.variantes ?? []).map((v) => v.sku).sort()) === JSON.stringify(plan.riesgos.map((v) => v.sku).sort());
@@ -2174,6 +2240,10 @@ async function accionSincronizar(uid, cuerpo) {
   const preciosAplicados = remoto === fila ? false : preciosEnviados().length > 0;
   await aplicarRemotoALocal(p.id, remoto);
   const parche = { stockProveedor: plan.stockProveedorNuevo, ultimaSincronizacion: ahora(), precioEnRiesgo: riesgoActual, ...parcheAuto(preciosDe(remoto.variantes), preciosAplicados) };
+  if (plan.preciosProducto && Object.keys(plan.preciosProducto).length) {
+    const aceptados = Object.fromEntries(Object.entries(plan.preciosProducto).filter(([sku]) => !sinTodosLosPrecios && !sinPrecio.has(sku)));
+    parche.precioProducto = { ...previo.precioProducto ?? {}, ...aceptados };
+  }
   if (auto && parche.autoPrecio) {
     const rechazados = Object.fromEntries(plan.precios.filter((x) => sinTodosLosPrecios || sinPrecio.has(x.sku)).map((x) => [x.sku, x.nuevo]));
     parche.autoPrecio = { ...parche.autoPrecio, rechazados };
@@ -2203,7 +2273,6 @@ async function accionPrecioAuto(uid, cuerpo) {
     await registrar(uid, tienda.id, p.id, "PRICE_UPDATE", "SUCCESS", `Precio automático apagado en «${p.title}»: el precio ya solo cambia cuando tú lo cambies.`, { tipo: "PRECIO_AUTO_APAGADO" });
     return { productId: p.id, activo: false };
   }
-  if (previo.envioSumado === true) throw new ErrorApp("datos_invalidos", "Este producto tiene el envío gratis sumado al precio: el precio automático todavía no se puede usar con él. Quita el envío gratis si prefieres el precio automático.");
   const cat = await catalogoDeProducto(p);
   if (!cat) throw new ErrorApp("sin_ficha", "Este producto ya no tiene ficha en el catálogo, así que no se puede calcular su precio con la regla.");
   const cfg = await conRetador(tienda, "config");
@@ -2220,13 +2289,24 @@ async function accionPrecioAuto(uid, cuerpo) {
   const hoyPorSku = new Map(hoy.map((v) => [v.sku, v]));
   const { regla, propia, nombre } = await reglaDelUsuario(uid);
   const remotoPorSku = new Map((fila.variantes ?? []).filter((v) => typeof v.precio_venta_usd === "number").map((v) => [String(v.sku), v.precio_venta_usd]));
+  const sumadoAuto = envioSumadoDe(previo, hoyPorSku, tarifas);
+  const productoNuevo = {};
   const lista = [];
   for (const l of locales ?? []) {
     const actual = remotoPorSku.get(l.sku) ?? Number(l.sellingPrice);
     const c = hoyPorSku.get(l.sku)?.coste;
     if (!c) continue;
-    const d = decidirPrecioAuto({ precioActual: actual, coste: c, tarifas, regla, base: previo.precioBase === "producto" ? "producto" : "total", ultimoCambioMs: null, ahoraMs: Date.now(), forzar: true });
-    lista.push({ sku: l.sku, titulo: String(l.title ?? l.sku), precioActual: actual, precioNuevo: d.tipo === "cambiar" ? d.nuevo : actual, minimo: d.minimo });
+    const base = sumadoAuto?.precioProducto.get(l.sku);
+    const d = decidirPrecioAuto({ precioActual: base ?? actual, coste: c, tarifas, regla, base: previo.precioBase === "producto" ? "producto" : "total", ultimoCambioMs: null, ahoraMs: Date.now(), forzar: true });
+    const nuevoProducto = d.tipo === "cambiar" ? d.nuevo : base ?? actual;
+    if (sumadoAuto && base !== void 0) {
+      const final = sumadoAuto.sumar(l.sku, nuevoProducto);
+      if (final === null) continue;
+      productoNuevo[l.sku] = nuevoProducto;
+      lista.push({ sku: l.sku, titulo: String(l.title ?? l.sku), precioActual: actual, precioNuevo: final, minimo: d.minimo, precioProducto: nuevoProducto });
+    } else {
+      lista.push({ sku: l.sku, titulo: String(l.title ?? l.sku), precioActual: actual, precioNuevo: nuevoProducto, minimo: d.minimo });
+    }
   }
   const cambian = lista.filter((x) => Math.abs(x.precioNuevo - x.precioActual) > 5e-3);
   if (cuerpo.confirmar !== true) {
@@ -2243,7 +2323,7 @@ async function accionPrecioAuto(uid, cuerpo) {
     await aplicarRemotoALocal(p.id, remoto);
   }
   const precios = Object.fromEntries((remoto.variantes ?? fila.variantes ?? []).filter((v) => typeof v.precio_venta_usd === "number").map((v) => [String(v.sku), v.precio_venta_usd]));
-  await fusionarRetador(p.id, { autoPrecio: { activo: true, desde: ahora(), ultimoCambio: cambian.length ? ahora() : null, precios }, precioEnRiesgo: null });
+  await fusionarRetador(p.id, { autoPrecio: { activo: true, desde: ahora(), ultimoCambio: cambian.length ? ahora() : null, precios }, precioEnRiesgo: null, ...Object.keys(productoNuevo).length ? { precioProducto: { ...previo.precioProducto ?? {}, ...productoNuevo } } : {} });
   await registrar(
     uid,
     tienda.id,
