@@ -285,7 +285,7 @@ const HERRAMIENTAS: Herramienta[] = [
       const d = await puerta("acciones-usuario", { accion: "buscar_proveedor", proveedor, palabra: String(a.texto ?? "").slice(0, 80), pagina: Number(a.pagina ?? 1) || 1, orden: a.orden ?? "relevancia" }, uid);
       const resultados = (Array.isArray(d.resultados) ? d.resultados : []).map((r: any) => ({
         titulo: r.titulo, coste_usd: r.precioUsd ?? null, popularidad: r.popularidad ?? null, valoracion: r.valoracion ?? null,
-        enlace: r.url, ya_en_catalogo: r.itemId ? { producto_id: r.itemId } : null,
+        enlace: r.url, imagen: r.imagen ?? null, ya_en_catalogo: r.itemId ? { producto_id: r.itemId } : null,
       }));
       return resultado({
         proveedor: nombreProveedor(proveedor), buscado: d.buscado ?? a.texto, pagina: d.pagina ?? a.pagina ?? 1, total: d.total ?? null, hay_mas: Boolean(d.hayMas),
