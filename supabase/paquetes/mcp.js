@@ -738,6 +738,62 @@ function opcionesQueCompensan(opciones, proveedor = null) {
   }));
 }
 
+// supabase/functions/_compartido/elegibilidad.ts
+var CONTRATO = "elegibilidad-conjunto-2027-01";
+var GRATIS = ["TRIAL", "GRATIS"];
+var DE_PAGO = ["STARTER", "PRO", "PREMIUM"];
+var VIVAS = ["ACTIVE", "TRIALING", "PAST_DUE", "UNPAID"];
+var fecha = (t) => {
+  const n = t ? Date.parse(/(Z|[+-]\d\d:?\d\d)$/.test(t) ? t : `${t.replace(" ", "T")}Z`) : NaN;
+  return Number.isFinite(n) ? n : null;
+};
+function decidirElegibilidad({ tiendas, usuario, suscripcion }, ahora = Date.now()) {
+  const nada = { verificable: false, estado: null, vigente_hasta: null, se_cancela: null };
+  const r = (decision, motivo, facturacion2 = nada) => {
+    const claro = decision !== "no_vinculada" && motivo !== "vinculo_ambiguo" && usuario;
+    return { decision, motivo, origen: claro && (usuario.planOrigen === "RETADOR" || usuario.planOrigen === "PROPIO") ? usuario.planOrigen : null, plan: claro ? usuario.plan ?? null : null, version: claro ? usuario.planVersion ?? "legado" : null, facturacion: facturacion2 };
+  };
+  const cuentas = new Set(tiendas.map((t) => t.userId));
+  if (cuentas.size === 0) return r("no_vinculada", "sin_tienda_conectada");
+  if (cuentas.size > 1 || tiendas.length > 1) return r("desconocido", "vinculo_ambiguo");
+  if (!usuario) return r("desconocido", "cuenta_no_encontrada");
+  const { plan, planOrigen } = usuario;
+  if (plan === "ENTERPRISE") return r("enterprise", "plan_a_medida");
+  let facturacion = nada;
+  if (suscripcion?.stripeSubscriptionId || suscripcion?.lemonSubscriptionId) {
+    const estado = suscripcion.status ?? null, hasta = fecha(suscripcion.currentPeriodEnd);
+    facturacion = { verificable: hasta !== null, estado, vigente_hasta: hasta === null ? null : new Date(hasta).toISOString(), se_cancela: suscripcion.cancelAtPeriodEnd ?? null };
+    if (estado !== null && VIVAS.includes(estado)) return r("plan_propio", "suscripcion_propia", facturacion);
+    if (estado !== "CANCELED") return r("desconocido", "suscripcion_desconocida", facturacion);
+    if (hasta === null) return r("desconocido", "vigencia_no_verificable", facturacion);
+    if (hasta > ahora) return r("plan_propio", "periodo_propio_pagado", facturacion);
+  }
+  if (!plan || !GRATIS.includes(plan) && !DE_PAGO.includes(plan)) return r("desconocido", "plan_desconocido", facturacion);
+  if (planOrigen === "RETADOR") return r("elegible", "ya_viene_de_retador", facturacion);
+  if (planOrigen !== "PROPIO") return r("desconocido", "origen_desconocido", facturacion);
+  if (GRATIS.includes(plan)) return r("elegible", "sin_plan_propio", facturacion);
+  return r("plan_propio", facturacion.verificable ? "plan_propio_vencido" : "plan_propio_sin_factura", facturacion);
+}
+var aHex = (b) => Array.from(new Uint8Array(b)).map((x) => x.toString(16).padStart(2, "0")).join("");
+async function firmarRespuesta(secreto, cuerpo, ahora = Date.now()) {
+  const t = Math.floor(ahora / 1e3), llave = await crypto.subtle.importKey("raw", new TextEncoder().encode(secreto), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return `t=${t},v1=${aHex(await crypto.subtle.sign("HMAC", llave, new TextEncoder().encode(`elegibilidad.${t}.${cuerpo}`)))}`;
+}
+async function responderElegibilidad(peticion, secreto, leer, ahora = Date.now()) {
+  const json2 = (cuerpo, estado, firma, texto2 = JSON.stringify(cuerpo)) => new Response(texto2, { status: estado, headers: { "Content-Type": "application/json", "Cache-Control": "no-store", ...firma ? { "x-dropship-firma": firma } : {} } });
+  const p = peticion?.params, vendedor = peticion?.vendedor_id;
+  if (p?.contrato !== CONTRATO || typeof p?.consulta !== "string" || p.consulta.length > 100 || p.consulta !== peticion.id || typeof vendedor !== "string" || !vendedor || vendedor.length > 100)
+    return json2({ jsonrpc: "2.0", id: null, error: { code: -32602, message: "Petición no válida" } }, 400);
+  let e;
+  try {
+    e = decidirElegibilidad(await leer(vendedor), ahora);
+  } catch {
+    e = { decision: "desconocido", motivo: "error_de_lectura", origen: null, plan: null, version: null, facturacion: { verificable: false, estado: null, vigente_hasta: null, se_cancela: null } };
+  }
+  const texto = JSON.stringify({ jsonrpc: "2.0", id: peticion.id, result: { contrato: CONTRATO, consulta: p.consulta, vendedor_id: vendedor, ...e } });
+  return json2(null, 200, await firmarRespuesta(secreto, texto, ahora), texto);
+}
+
 // supabase/functions/mcp/index.ts
 var VERSION_SERVIDOR = "1.3.0";
 var PROTOCOLOS = ["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -767,7 +823,7 @@ var INSTRUCCIONES = [
   "El precio automático y el envío gratis funcionan juntos: la regla mueve el precio del producto y el de cada país se recalcula con su envío exacto; si cambia el envío, se ajusta al céntimo.",
   "El coste del proveedor es información privada del vendedor: no lo pongas en textos para compradores. Habla en el idioma de la persona y en lenguaje sencillo."
 ].join("\n");
-var aHex = (b) => Array.from(new Uint8Array(b)).map((x) => x.toString(16).padStart(2, "0")).join("");
+var aHex2 = (b) => Array.from(new Uint8Array(b)).map((x) => x.toString(16).padStart(2, "0")).join("");
 async function secretoRetador() {
   const r = await servicio.rpc("leer_secreto_retador", { p_nombre: "retador_avisos_secreto" });
   return !r.error && typeof r.data === "string" && r.data.length >= 32 ? r.data : null;
@@ -783,7 +839,7 @@ async function firmaValida(cabecera, cuerpoCrudo, secreto) {
   if (!Number.isFinite(t) || !/^[0-9a-f]{64}$/.test(v1)) return false;
   if (Math.abs(Date.now() / 1e3 - t) > TOLERANCIA_S) return false;
   const llave = await crypto.subtle.importKey("raw", new TextEncoder().encode(secreto), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const esperada = aHex(await crypto.subtle.sign("HMAC", llave, new TextEncoder().encode(`${t}.${cuerpoCrudo}`)));
+  const esperada = aHex2(await crypto.subtle.sign("HMAC", llave, new TextEncoder().encode(`${t}.${cuerpoCrudo}`)));
   if (esperada.length !== v1.length) return false;
   let diferencia = 0;
   for (let i = 0; i < esperada.length; i++) diferencia |= esperada.charCodeAt(i) ^ v1.charCodeAt(i);
@@ -1463,6 +1519,19 @@ async function planDe(productoId, uid) {
   const plan = planPublicacion(prep, regla, p.categoryName ?? null);
   return { p, tienda, regla, prep, plan };
 }
+async function leerCuentaParaConjunto(vendedorId) {
+  const t = await servicio.from("Store").select("userId,settings").eq("platform", "RETADOR").eq("status", "CONNECTED").eq("settings->>vendedorId", vendedorId).limit(3);
+  if (t.error) throw t.error;
+  const tiendas = (t.data ?? []).filter((x) => !x.settings?.simulada).map((x) => ({ userId: String(x.userId) }));
+  if (tiendas.length !== 1) return { tiendas };
+  const [u, s] = await Promise.all([
+    servicio.from("User").select("plan,planOrigen,planVersion").eq("id", tiendas[0].userId).maybeSingle(),
+    servicio.from("Subscription").select("status,stripeSubscriptionId,lemonSubscriptionId,currentPeriodEnd,cancelAtPeriodEnd").eq("userId", tiendas[0].userId).maybeSingle()
+  ]);
+  if (u.error) throw u.error;
+  if (s.error) throw s.error;
+  return { tiendas, usuario: u.data, suscripcion: s.data };
+}
 async function atender(m, uid, vendedorId = "") {
   const id = m?.id;
   const metodo = String(m?.method ?? "");
@@ -1509,6 +1578,7 @@ Deno.serve(async (req) => {
     return json(rpcError(null, -32700, "El cuerpo no es JSON"), 400);
   }
   if (Array.isArray(cuerpo)) return json(rpcError(null, -32600, "Manda una petición cada vez (sin lotes)."), 400);
+  if (cuerpo?.method === "cuenta/elegibilidad") return await responderElegibilidad(cuerpo, secreto, leerCuentaParaConjunto);
   const uid = cuerpo?.vendedor_id ? await usuarioDeVendedor(cuerpo.vendedor_id) : null;
   const r = await atender(cuerpo, uid, String(cuerpo?.vendedor_id ?? ""));
   return r ? json(r) : new Response(null, { status: 202, headers: CORS });

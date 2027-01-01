@@ -33,6 +33,7 @@ import { GRUPOS_MCP } from "./grupos.ts";
 import { direccionesFoto, MAX_FOTO_BYTES } from "./fotos.ts";
 import { opcionesQueCompensan } from "../_compartido/opciones-envio.ts";
 import { DEFAULT_RULE } from "../../../src/lib/pricing.ts";
+import { responderElegibilidad, type Cuenta } from "../_compartido/elegibilidad.ts";
 import { liquidacion, precioConEnvioSumado, precioMinimoSinPerdida } from "../_compartido/retador-costes.ts";
 
 const VERSION_SERVIDOR = "1.3.0";
@@ -731,6 +732,23 @@ async function planDe(productoId: unknown, uid: string) {
   return { p, tienda, regla, prep, plan };
 }
 
+/* ─────────────────────────── Elegibilidad del plan conjunto (solo el servidor de Retador) ─────────────────────────── */
+
+/** Lo justo para saber si la cuenta ya paga un plan propio. Solo lee. Un fallo de lectura se lanza: nunca se confunde con «no vinculada». */
+async function leerCuentaParaConjunto(vendedorId: string): Promise<Cuenta> {
+  const t = await servicio.from("Store").select("userId,settings").eq("platform", "RETADOR").eq("status", "CONNECTED").eq("settings->>vendedorId", vendedorId).limit(3);
+  if (t.error) throw t.error;
+  const tiendas = (t.data ?? []).filter((x: any) => !x.settings?.simulada).map((x: any) => ({ userId: String(x.userId) }));
+  if (tiendas.length !== 1) return { tiendas };
+  const [u, s] = await Promise.all([
+    servicio.from("User").select("plan,planOrigen,planVersion").eq("id", tiendas[0].userId).maybeSingle(),
+    servicio.from("Subscription").select("status,stripeSubscriptionId,lemonSubscriptionId,currentPeriodEnd,cancelAtPeriodEnd").eq("userId", tiendas[0].userId).maybeSingle(),
+  ]);
+  if (u.error) throw u.error;
+  if (s.error) throw s.error;
+  return { tiendas, usuario: u.data as Cuenta["usuario"], suscripcion: s.data as Cuenta["suscripcion"] };
+}
+
 /* ─────────────────────────── Entrada (JSON-RPC) ─────────────────────────── */
 
 async function atender(m: any, uid: string | null, vendedorId = ""): Promise<unknown | null> {
@@ -782,6 +800,8 @@ Deno.serve(async (req) => {
     return json(rpcError(null, -32700, "El cuerpo no es JSON"), 400);
   }
   if (Array.isArray(cuerpo)) return json(rpcError(null, -32600, "Manda una petición cada vez (sin lotes)."), 400);
+  // No es una herramienta: no sale en tools/list y el asistente de Retador no puede firmarla. La respuesta va firmada
+  if (cuerpo?.method === "cuenta/elegibilidad") return await responderElegibilidad(cuerpo, secreto, leerCuentaParaConjunto);
   // El vendedor de Retador va dentro de lo firmado; sin vendedor solo valen initialize, ping y tools/list
   const uid = cuerpo?.vendedor_id ? await usuarioDeVendedor(cuerpo.vendedor_id) : null;
   const r = await atender(cuerpo, uid, String(cuerpo?.vendedor_id ?? ""));
