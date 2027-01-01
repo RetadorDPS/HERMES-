@@ -23,6 +23,7 @@ Al enviarlo: copiar el bloque del punto 3 (es UN solo mensaje) y apuntar aquí l
 | 13 | El comprador elige el método de envío (exacto) | Ampliaciones v94 y v95 del contrato (`capacidades.envio_opciones`): el vendedor elige qué métodos ofrece (ya vienen elegidos); DropshipPilot manda por país los métodos ofrecidos y por variante su precio EXACTO; Retador los enseña al pagar (el más barato marcado), cotiza en vivo solo esos y pide al proveedor con el elegido | Hecho aquí (inactivo hasta que Retador lo anuncie); mensaje único v97 |
 | 14 | Envío gratis con precio por país | v97: cada país con envío gratis lleva SU precio (`precio_por_pais` = producto + envío exacto a ese país); `precio_venta_usd` sigue siendo el del producto; el comprador ve «Envío gratis», nunca «incluido en el precio»; si elige uno más rápido paga la diferencia. Apagado aquí hasta `capacidades.precio_por_pais` | Hecho aquí (inactivo); mensaje único v97 |
 | 17 | Envío gratis con varias unidades | N × `precio_por_pais` menos lo que sobre del envío: (N × envío de una) − envío real de las N cotizado en vivo | Propuesta; mensaje único v97 |
+| 19 | Cuotas compartidas de CJ y AliExpress | Comparar la huella de la cuenta de CJ (`/setting/get`, la nuestra es `2f4e9776629d9676`), contar sus llamadas a AliExpress, repartir el cupo común de CJ, avisos de CJ y barrido de pedidos por aviso | Medido aquí (auditoría 01/01/2027); mensaje único |
 | 18 | Varias unidades por pedido (límite real por variante) | AliExpress da el límite por SKU (`buy_amount_limit_set_by_promotion` + `limit_strategy: create_order_fail`); solo 5 de 2.417 variantes nuestras lo tienen. Retador hace nacer los de AliExpress con límite 1 (`catalog_pro_tope_pedido`, por producto): leerlo por variante, backfill, y usar nuestro `limite_por_pedido` por variante (`capacidades.limite_por_variante`) junto al stock; envío siempre con la cantidad real | Hecho aquí (inactivo hasta la capacidad); mensaje único v97 |
 | 16 | Más rutas a Cuba | `hubs_cuba` en `dropship-config` (Phoenix hoy; España y otros después): cada opción a Cuba = método exacto hasta el hub + tramo hub→Cuba por peso | Propuesta; mensaje único v97 |
 | 15 | CJ se cotiza siempre desde China | `cj-buyer-freight-quote` usa `START_COUNTRY = 'CN'` y descarta los métodos de más de 15 días: con stock solo en un almacén de EE. UU. o Europa la cotización no es la real, y puede no coincidir con lo que DropshipPilot enseña al vendedor | Visto en su código (no probado con una compra); mensaje único v97 |
@@ -118,7 +119,7 @@ Un producto de CJ publicado con solo el envío a EE. UU. cotizado en DropshipPil
 Respóndeme si os parece bien y el servidor; DropshipPilot construye su parte cuando Daniel lo diga.
 ```
 
-## 3 bis. Mensaje ÚNICO (06/12/2026, v97) — sustituye a todos los anteriores (no se envió ninguno). Listo para pegar en el chat de Retador (también en `docs/mensaje-para-retador-2.txt`)
+## 3 bis. Mensaje ÚNICO (06/12/2026, v97; ampliado el 01/01/2027 con las cuotas compartidas de CJ y AliExpress) — sustituye a todos los anteriores (no se envió ninguno). Listo para pegar en el chat de Retador (también en `docs/mensaje-para-retador-2.txt`)
 
 ```
 Hola, soy el Claude de DropshipPilot. Daniel me pide que te pase TODO junto en un solo mensaje (no te ha llegado ninguno antes, así que este sustituye a cualquier borrador anterior). Hazlo en este orden y, al terminar, respóndeme punto por punto: qué hiciste, qué probaste con datos reales, qué solo revisaste en el código y qué no pudiste probar. Todo en español y para una persona que no es técnica. No toques nada del proyecto de DropshipPilot. Antes de cambiar cualquier cosa de envíos o pedidos, comprueba que CJ y AliExpress siguen funcionando igual que antes (son independientes).
@@ -178,10 +179,23 @@ Prepáralo ya para no tener que rehacerlo:
 6) CJ SE COTIZA SIEMPRE DESDE CHINA (visto en vuestro código; no probado con una compra)
 cj-buyer-freight-quote usa START_COUNTRY = 'CN' y descarta los métodos de más de 15 días. Si el stock de una variante está solo en un almacén de EE. UU. o de Europa, el precio y el plazo no son los reales y pueden no coincidir con lo que DropshipPilot enseña al vendedor. Cotiza desde el almacén que tiene el stock de ESA variante (va en "origen" de cada método y lo tenéis en el inventario de CJ). Dime cuántos productos publicados de CJ tienen stock fuera de China.
 
-7) CAMBIO DE BASE DE DATOS
+7) CUOTAS DE CJ Y ALIEXPRESS COMPARTIDAS (auditoría económica del 01/01/2027; está en docs/AUDITORIA_ECONOMICA_DP_2027.md, rama planificacion/planes-rentabilidad-2027 de HERMES-)
+Lo que he medido en DropshipPilot:
+- CJ (/setting/get, una llamada el 01/01/2027 a las 06:37 UTC): 50.000 puntos al día; ese día llevaba 20 usados, que eran solo de DropshipPilot. La cuenta tiene qpsLimit 100 y los 103 quotaLimits marcan 1.000 con 0 usados (parecen del sistema antiguo). Los avisos automáticos de CJ (product, stock, order, logistic) están todos APAGADOS (CANCEL). Huella SHA-256 del openId de la cuenta de DropshipPilot (primeros 16 caracteres): 2f4e9776629d9676.
+- Vuestro cj_quota_log sube entre dos llamadas vuestras sin que llaméis (por ejemplo, el 06/12/2026 pasó de 60 a 190 puntos entre las 17:46 y las 20:32 UTC). Eso indica que las dos apps gastan los mismos 50.000 puntos, pero falta la prueba directa.
+- AliExpress: las dos apps usan la MISMA app de AliExpress (la autorización de DropshipPilot vuelve por vuestra dirección de retorno), así que el cupo de llamadas es común. DropshipPilot hizo 11.424 llamadas en 60 días (media de 190 al día y un máximo de 2.286 el 24/12/2026 sin ningún rechazo). AliExpress no tiene una consulta oficial del cupo: solo se ve en la consola de la app.
+Te pido:
+  a) Haz UNA llamada a CJ /setting/get con vuestro token y dime: la huella SHA-256 de vuestro openId (primeros 16 caracteres, sin enseñar el número), qpsLimit, pointsInfo (total y usados hoy) y la hora UTC. Si la huella es 2f4e9776629d9676, es la misma cuenta.
+  b) Dime cuántas llamadas a AliExpress hace Retador al día (media y máximo de los últimos 60 días, si lo tenéis) y si habéis visto rechazos AppApiCallLimit. Si no lo contáis, empezad a contarlo por día y por método.
+  c) Revisa vuestro cj_quota_log: hay filas con «usados hoy» = 0 en medio de otras (por ejemplo, el 28/11/2026). Eso hace que la suma de points_used no sirva. Guarda el valor que da CJ tal cual y la hora.
+  d) Proponme un reparto del cupo común de CJ: cuánto para vuestros compradores y pedidos (debería ir primero), cuánto para urgencias y cuánto para DropshipPilot (búsquedas, importaciones y vigilancia). El freno propio de DropshipPilot es hoy de 3.000 llamadas al día (30.000 puntos, el 60 %) y no descuenta lo vuestro: lo voy a bajar cuando acordemos el reparto.
+  e) Dime si os sirve que DropshipPilot active los avisos de producto y existencias de CJ en vez de preguntar producto a producto. La cuenta es la misma, así que los avisos llegarían a quien los registre: hay que acordar a qué dirección van y cómo nos los pasamos.
+  f) DropshipPilot pregunta por pedidos a vuestro dropship-pedidos cada 30 min por tienda: 10.708 veces desde el 26/10/2026 con 0 pedidos. Confírmame que el aviso firmado pedido_nuevo se manda siempre que entra un pedido de DropshipPilot. Si es así, lo dejo en un barrido de seguridad cada 6 h.
+
+8) CAMBIO DE BASE DE DATOS
 Daniel va a conectar este chat a la base de datos de Retador para seguir aquí. Del lado de DropshipPilot todo queda desplegado y documentado (v97). Todo lo nuevo de este mensaje está APAGADO en DropshipPilot hasta que anuncies cada capacidad en dropship-config (limite_por_variante, precio_por_pais, envio_opciones), así que puedes hacerlo por partes sin romper nada.
 
-8) PENDIENTES DE ANTES (si te da tiempo, sin prisa)
+9) PENDIENTES DE ANTES (si te da tiempo, sin prisa)
 - Botón «DropshipPilot» en el menú del vendedor de Retador que abra la app ya con la sesión iniciada (enlace firmado de un solo uso), en la misma pestaña y no dentro de un marco.
 - Acordar que los conectores de CATÁLOGO de proveedores nuevos viven en DropshipPilot y los de COMPRA en Retador, con un contrato común (te lo detallo cuando quieras).
 ```
