@@ -1,5 +1,8 @@
 # Relevo de DropshipPilot a Retador (2027)
 
+> **ADENDA VIGENTE DE DANIEL (01/01/2027):** [ORDEN_FINAL_COMPATIBILIDAD_DP_2027.md](ORDEN_FINAL_COMPATIBILIDAD_DP_2027.md) autoriza únicamente el siguiente corte DP4, compatibilidad inactiva B1–B5 por acto y con condiciones (B5 condicionado); los estados históricos «sin autorizar» de los actos precisos autorizados quedan sustituidos, no significa que estén desplegados. No activar oferta 2027, derechos, cobro, cuota conjunta, A5/A6, 004, otros SQL ni otras funciones. Retador B debe esperar confirmación de versiones/compatibilidad antes de anunciar Starter/oferta_version activa.
+
+
 Actualizado: 01/01/2027. Sirve para desconectar el conector de DropshipPilot (DP), conectar el de Retador y seguir allí sin perder nada.
 Todo está en `RetadorDPS/HERMES-`, rama `planificacion/planes-rentabilidad-2027`: no hace falta volver a conectar DP para leerlo.
 
