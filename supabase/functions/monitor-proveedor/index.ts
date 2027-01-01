@@ -30,7 +30,7 @@
  */
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { aplicarTopeVigilados, INTERVALO_MS, leerPorPaginas, ORDEN_NIVEL, trozos, type Nivel } from "./cola.ts";
+import { aplicarTopeVigilados, INTERVALO_MS, intervaloDe, leerPorPaginas, ORDEN_NIVEL, topeDeCuenta, trozos, ventanaLectura, type Nivel } from "./cola.ts";
 import { describirCambio, esCambioDeRiesgo, esCambioRelevante, type Cambio } from "./cambios.ts";
 
 const FUNCION: Record<string, string> = { CJ_DROPSHIPPING: "cj-catalogo", ALIEXPRESS: "ali-catalogo" };
@@ -107,17 +107,17 @@ Deno.serve(async (req) => {
     // ── Qué productos publicados hay que vigilar ──
     const { data: proveedores } = await servicio.from("Supplier").select("id,type");
     const tipoDe = new Map<string, string>((proveedores ?? []).map((p: any) => [String(p.id), String(p.type)]));
-    // Todos, por páginas (antes se cortaba en 2.000 sin avisar)
-    const { filas: productos, cortado: productosCortados } = await leerPorPaginas<any>((desde, hasta) =>
-      servicio
-        .from("Product")
-        .select("id,userId,storeId,supplierId,supplierProductId,storeProductId,status,stockTotal,createdAt,rawPayload")
-        .eq("isMonitored", true)
-        .in("status", ["ACTIVE", "OUT_OF_STOCK", "PAUSED"])
-        .not("supplierProductId", "is", null)
-        .order("id")
-        .range(desde, hasta));
-    if (productosCortados) console.warn("monitor: la lista de productos vigilados supera el freno de lectura; el resto espera a la próxima vuelta");
+    // Por páginas y, si hay más de los que caben en una vuelta, la lectura ROTA entre vueltas (ninguno se queda sin ver)
+    const MAX_LECTURA = 20_000;
+    const filtroProductos = (q: any) => q.eq("isMonitored", true).in("status", ["ACTIVE", "OUT_OF_STOCK", "PAUSED"]).not("supplierProductId", "is", null);
+    const { count: totalProductos } = await filtroProductos(servicio.from("Product").select("id", { count: "exact", head: true }));
+    const productos: any[] = [];
+    for (const [desde, hasta] of ventanaLectura(totalProductos ?? 0, MAX_LECTURA, Math.floor(Date.now() / 600_000))) {
+      const { filas } = await leerPorPaginas<any>((d, h) =>
+        filtroProductos(servicio.from("Product").select("id,userId,storeId,supplierId,supplierProductId,storeProductId,status,stockTotal,createdAt,rawPayload")).order("id").range(desde + d, Math.min(hasta, desde + h)),
+        hasta - desde + 1);
+      productos.push(...filas);
+    }
     const vigiladosTodos = (productos ?? []).filter((p: any) => tipoDe.has(String(p.supplierId)));
     if (!vigiladosTodos.length) return responder({ ok: true, origen, vigilados: 0, revisados: 0, mensaje: "No hay productos publicados que vigilar." });
 
@@ -149,14 +149,22 @@ Deno.serve(async (req) => {
       return "ocioso";
     };
 
-    // Tope de vigilados del plan (oferta 2027, si la base la tiene y la cuenta está en esa versión; con la de hoy, sin tope)
-    const topes = new Map<string, number | null>();
-    for (const cuenta of new Set(vigiladosTodos.map((p: any) => String(p.userId)))) {
-      const c = await servicio.rpc("capacidad_de_usuario", { p_user: cuenta });
-      const v = c.error ? null : (c.data as any)?.vigilados;
-      topes.set(cuenta, typeof v === "number" ? v : null);
+    // Tope de vigilados del plan y versión de cada cuenta: UNA lectura de cuentas y UNA de la oferta (sin una llamada por cuenta)
+    const cuentasIds = [...new Set(vigiladosTodos.map((p: any) => String(p.userId)))];
+    const cuentas = new Map<string, { plan: string; planVersion: string | null; sinLimite: boolean }>();
+    let hayVersion = true;
+    for (const t of trozos(cuentasIds)) {
+      let r: any = await servicio.from("User").select("id,plan,planVersion").in("id", t);
+      if (r.error) { hayVersion = false; r = await servicio.from("User").select("id,plan").in("id", t); } // sin la migración: todas «legado»
+      for (const u of r.data ?? []) cuentas.set(String(u.id), { plan: String(u.plan), planVersion: hayVersion ? (u.planVersion ?? "legado") : "legado", sinLimite: false });
+      const { data: libres } = await servicio.from("UsuarioSinLimite").select("userId").in("userId", t);
+      for (const l of libres ?? []) { const c = cuentas.get(String(l.userId)); if (c) c.sinLimite = true; }
     }
-    const { dentro: vigilados, fueraPorCuenta } = aplicarTopeVigilados(vigiladosTodos, (u) => topes.get(u) ?? null, nivelDeProducto);
+    const { data: ofertaCap, error: sinOferta } = await servicio.from("PlanOfertaCapacidad").select("version,plan,vigilados");
+    const capacidades = sinOferta ? [] : (ofertaCap ?? []);
+    const topeDe = (u: string) => { const c = cuentas.get(u); return c ? topeDeCuenta(c, capacidades as any) : null; };
+    const esLegado = (u: string) => (cuentas.get(u)?.planVersion ?? "legado") === "legado";
+    const { dentro: vigilados, fueraPorCuenta } = aplicarTopeVigilados(vigiladosTodos, topeDe, nivelDeProducto);
     const fueraDelPlan = Object.values(fueraPorCuenta).reduce((a, b) => a + b, 0);
 
     // Un mismo producto del proveedor puede estar publicado por varias personas: se revisa UNA vez y el aviso llega a todas
@@ -170,7 +178,11 @@ Deno.serve(async (req) => {
 
     // Artículos del catálogo común que corresponden, con su próxima revisión
     const externalIds = [...new Set([...grupos.values()].map((g) => g.externalId))];
-    const { data: items } = await servicio.from("CatalogItem").select("id,provider,externalId,refreshDueAt,lastSyncedAt,rawPayload").in("externalId", externalIds).in("provider", Object.keys(FUNCION));
+    const items: any[] = [];
+    for (const t of trozos(externalIds)) {
+      const { data } = await servicio.from("CatalogItem").select("id,provider,externalId,refreshDueAt,lastSyncedAt,rawPayload").in("externalId", t).in("provider", Object.keys(FUNCION));
+      items.push(...(data ?? []));
+    }
     const itemDe = new Map<string, any>((items ?? []).map((i: any) => [`${i.provider}|${i.externalId}`, i]));
 
     const ahora = Date.now();
@@ -283,7 +295,7 @@ Deno.serve(async (req) => {
             if (cambios.length) resumen.conCambios += 1;
             resumen.cambios += cambios.length;
             resumen.avisosEnviados += await anotarCambios(servicio, g.productos, cambios);
-            await servicio.from("CatalogItem").update({ refreshDueAt: iso(INTERVALO_MS[g.nivel]) }).eq("id", g.item.id);
+            await servicio.from("CatalogItem").update({ refreshDueAt: iso(intervaloDe(g.nivel, g.productos.some((p: any) => esLegado(String(p.userId))))) }).eq("id", g.item.id);
             await servicio.from("Product").update({ lastSyncedAt: iso(), lastSyncStatus: "SUCCESS", lastSyncError: null }).in("id", g.productos.map((p: any) => p.id));
             // Con la ficha ya al día, se empuja a Retador lo que haya cambiado (la propia función compara y solo manda lo nuevo)
             sumarSync(await sincronizarConRetador(urlSupabase, claveServicio, g.productos, {}, inicio));

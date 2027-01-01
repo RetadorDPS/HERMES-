@@ -804,7 +804,7 @@ async function puerta(funcion, cuerpo, uid) {
   try {
     const r = await fetch(`${URL_SUPABASE}/functions/v1/${funcion}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${CLAVE_SERVICIO}`, "x-usuario": uid },
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${CLAVE_SERVICIO}`, "x-usuario": uid, "x-origen": "asistente" },
       body: JSON.stringify(cuerpo),
       signal: control.signal
     });

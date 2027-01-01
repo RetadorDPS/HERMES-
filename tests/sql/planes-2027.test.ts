@@ -16,6 +16,7 @@ const BASE = leer('./esquema-base-cuotas.sql');
 const M1 = leer('../../supabase/propuestas/2027/001_planes_2027_enum.sql');
 const M2 = leer('../../supabase/propuestas/2027/002_planes_2027_oferta.sql');
 const ATRAS = leer('../../supabase/propuestas/2027/900_marcha_atras.sql');
+const M5 = leer('../../supabase/propuestas/2027/005_reserva_activos.sql');
 
 async function base() {
   const db = new PGlite();
@@ -117,6 +118,7 @@ test('marcha atrás: todo vuelve a responder como hoy', async () => {
   await db.exec(`delete from "UsoCuota"`);
   await db.exec(M1);
   await db.exec(M2);
+  await db.exec(M5);
   await db.exec(ATRAS);
   const despues = await secuencia(db);
   assert.deepEqual(despues, antes);
@@ -134,4 +136,37 @@ test('registro de llamadas: suma por día y dirección y guarda el último dato 
   const r = await uno(db, `select llamadas, puntos, ms_total::int t, ms_max from "LlamadaProveedorDia"`);
   assert.deepEqual(r, { llamadas: 3, puntos: 30, t: 1800, ms_max: 700 });
   assert.equal((await uno(db, `select usados_hoy from "CuentaProveedorEstado"`)).usados_hoy, 100, 'un dato más viejo no pisa al nuevo');
+});
+
+test('P1: tope de activos sin carreras — 12 publicaciones a la vez con tope 5 → 5 plazas; legado y sin límite sin tope', async () => {
+  const db = await base();
+  await db.exec(M1); await db.exec(M2); await db.exec(M5);
+  // Legado: sin tope
+  assert.equal((await uno(db, `select reservar_plaza_activo('prueba','a') r`)).r.sinTope, true);
+  await db.exec(`update "User" set "planVersion" = '2027-01' where id in ('prueba','libre')`);
+  await db.exec(`delete from "ReservaActivo"`);
+  const r = await Promise.all(Array.from({ length: 12 }, (_, i) => uno(db, `select reservar_plaza_activo('prueba', $1) r`, [`pub-${i}`])));
+  assert.equal(r.filter((x: any) => x.r.permitido).length, 5, 'Gratis 2027: 5 activos');
+  // Con 3 publicados de verdad, quedan 2 plazas
+  await db.exec(`delete from "ReservaActivo"; insert into "Product"("userId","storeProductId") values ('prueba','r1'),('prueba','r2'),('prueba','r3')`);
+  assert.equal((await uno(db, `select reservar_plaza_activo('prueba','x1') r`)).r.permitido, true);
+  assert.equal((await uno(db, `select reservar_plaza_activo('prueba','x1') r`)).r.repetida, true, 'la misma publicación no gasta dos plazas');
+  assert.equal((await uno(db, `select reservar_plaza_activo('prueba','x2') r`)).r.permitido, true);
+  assert.equal((await uno(db, `select reservar_plaza_activo('prueba','x3') r`)).r.motivo, 'tope');
+  await db.exec(`select liberar_plaza_activo('prueba','x2')`);
+  assert.equal((await uno(db, `select reservar_plaza_activo('prueba','x3') r`)).r.permitido, true, 'al liberar se recupera la plaza');
+  assert.equal((await uno(db, `select reservar_plaza_activo('libre','z') r`)).r.sinTope, true, 'sin límite no tiene tope');
+});
+
+test('P1: devolver_cuota de hoy también devuelve PAGINA (oferta 2027) en el mes y el día', async () => {
+  const db = await base();
+  await db.exec(M1); await db.exec(M2);
+  await db.exec(`update "User" set "planVersion" = '2027-01' where id = 'starter'`);
+  await uno(db, `select consumir_pagina('starter', 1) r`);
+  await uno(db, `select consumir_pagina('starter', 2) r`);
+  await db.exec(`select devolver_cuota('starter','PAGINA',1)`);
+  const filas = (await db.query<any>(`select clave, usado from "UsoCuota" where "userId"='starter' and tipo='PAGINA' order by clave`)).rows;
+  assert.deepEqual(filas.map((f: any) => f.usado), [1, 1], 'día y mes bajan de 2 a 1');
+  await db.exec(`select devolver_cuota('starter','PAGINA',5)`);
+  assert.ok((await db.query<any>(`select usado from "UsoCuota" where "userId"='starter' and tipo='PAGINA'`)).rows.every((f: any) => f.usado === 0), 'nunca baja de 0');
 });

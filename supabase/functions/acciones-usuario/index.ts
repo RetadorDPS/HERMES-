@@ -139,6 +139,11 @@ function respuestaPublica(r: any, esAdmin: boolean) {
   return salida;
 }
 
+/** Llamada al proveedor marcando quién la origina (registro de llamadas): el asistente de Retador o el vendedor desde la app. */
+function llamarProveedorCon(origen: string, provider: string, cuerpo: Record<string, unknown>) {
+  return llamarProveedor(provider, { ...cuerpo, origen });
+}
+
 async function llamarProveedor(provider: string, cuerpo: Record<string, unknown>) {
   const funcion = FUNCION_DE_PROVEEDOR[provider];
   if (!funcion) return { ok: false, error: "Ese producto no es de un proveedor admitido" };
@@ -159,6 +164,8 @@ Deno.serve(async (req) => {
   // Vía interna del servidor (pruebas y futuras funciones propias): con la clave de servicio, que solo vive en el servidor, se actúa en nombre del usuario de `x-usuario`
   const interna = jwt !== "" && jwt === Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   const uid = interna ? (req.headers.get("x-usuario") ?? undefined) : (await servicio.auth.getUser(jwt)).data?.user?.id;
+  // Origen para el registro de llamadas: solo la vía interna puede decir que viene del asistente (cabecera `x-origen` del MCP)
+  const origenLlamada = interna && req.headers.get("x-origen") === "asistente" ? "asistente" : "usuario";
   if (!uid) return responder({ ok: false, codigo: "sesion", error: "Sesión no válida" }, 401);
   const cuerpo = await req.json().catch(() => ({}));
   const accion = String(cuerpo?.accion ?? "");
@@ -308,7 +315,7 @@ Deno.serve(async (req) => {
         }
         if (c.tipo && !c.datos?.sinGasto) { gastado = true; tipoGastado = c.tipo; }
       }
-      const r: any = await llamarProveedor(proveedor, { accion: "buscar", palabra, pagina, tamano: 24, orden });
+      const r: any = await llamarProveedorCon(origenLlamada, proveedor, { accion: "buscar", palabra, pagina, tamano: 24, orden });
       const llamadasReales = Number(r?.llamadasACj ?? r?.llamadasAAliExpress ?? 0);
       if (llamadasReales > 0) await servicio.rpc("sumar_llamadas_proveedor", { p_proveedor: proveedor, p_llamadas: llamadasReales, p_rechazos: r?.ok ? 0 : 1 });
       if (!r?.ok) {
@@ -378,7 +385,7 @@ Deno.serve(async (req) => {
         if (!(c.data as any)?.permitido) return responder({ ok: false, codigo: "cuota", error: mensajeDeCuota("BUSQUEDA", c.data), cuota: c.data });
         gastado = true;
       }
-      const r: any = await llamarProveedor(proveedor, { accion: "buscar_foto", imagen });
+      const r: any = await llamarProveedorCon(origenLlamada, proveedor, { accion: "buscar_foto", imagen });
       const llamadasReales = Number(r?.llamadasAAliExpress ?? 0);
       if (llamadasReales > 0) await servicio.rpc("sumar_llamadas_proveedor", { p_proveedor: proveedor, p_llamadas: llamadasReales, p_rechazos: r?.ok ? 0 : 1 });
       if (!r?.ok) {
@@ -433,7 +440,7 @@ Deno.serve(async (req) => {
           if (!(c.data as any)?.permitido) return responder({ ok: false, codigo: "cuota", error: mensajeDeCuota("COTIZACION_ENVIO", c.data), cuota: c.data });
           gastado = 1;
         }
-        const r: any = await llamarProveedor(itemC.provider, { accion: "envio_variantes", id: itemIdC, vids: [calc.variante.vid], paises: [paisC], cantidad });
+        const r: any = await llamarProveedorCon(origenLlamada, itemC.provider, { accion: "envio_variantes", id: itemIdC, vids: [calc.variante.vid], paises: [paisC], cantidad });
         const llamadasReales = Number(r?.llamadasACj ?? r?.llamadasAAliExpress ?? 0);
         if (llamadasReales > 0) await servicio.rpc("sumar_llamadas_proveedor", { p_proveedor: itemC.provider, p_llamadas: llamadasReales, p_rechazos: 0 });
         fichaC = await leerFicha();
@@ -493,7 +500,7 @@ Deno.serve(async (req) => {
         if (!(c.data as any)?.permitido) return responder({ ok: false, codigo: "cuota", error: mensajeDeCuota("COTIZACION_ENVIO", c.data), cuota: c.data });
         gastadoV = true;
       }
-      const respuesta: any = await llamarProveedor(itemV.provider, {
+      const respuesta: any = await llamarProveedorCon(origenLlamada, itemV.provider, {
         accion: "envio_variantes", id: itemIdV, vids: [...new Set(pendientes.map((p) => p.vid))], paises: [...new Set(pendientes.map((p) => p.pais))],
       });
       const llamadasReales = Number(respuesta?.llamadasACj ?? respuesta?.llamadasAAliExpress ?? 0);
@@ -559,8 +566,8 @@ Deno.serve(async (req) => {
       cupoGastado = true;
     }
     const respuesta: any = accion === "completar_ficha"
-      ? await llamarProveedor(item.provider, { accion: "detalle", ids: [itemId] })
-      : await llamarProveedor(item.provider, { accion: "envio", ids: [itemId], paises: paisesPendientes });
+      ? await llamarProveedorCon(origenLlamada, item.provider, { accion: "detalle", ids: [itemId] })
+      : await llamarProveedorCon(origenLlamada, item.provider, { accion: "envio", ids: [itemId], paises: paisesPendientes });
 
     // Se cuentan las llamadas reales que hizo el proveedor (para medir el uso diario de cada uno); si falla el contador no pasa nada
     const llamadasReales = Number(respuesta?.llamadasACj ?? respuesta?.llamadasAAliExpress ?? 0);

@@ -15,6 +15,7 @@ create table public."UsoCuota" (
   tipo text not null constraint "UsoCuota_tipo_check" check (tipo in ('FICHA', 'COTIZACION_ENVIO', 'BUSQUEDA', 'IMPORTACION')),
   clave text not null, usado integer not null default 0 check (usado >= 0), "actualizadoEn" timestamp not null default now(),
   primary key ("userId", tipo, clave));
+create table public."Product" (id text primary key default gen_random_uuid()::text, "userId" text not null references public."User"(id), "storeProductId" text, status text not null default 'ACTIVE', "isMonitored" boolean not null default true);
 create table public."UsuarioSinLimite" ("userId" text primary key references public."User"(id) on delete cascade, nota text);
 -- Valores reales de PlanLimite y PlanCapacidad (01/01/2027)
 insert into public."PlanLimite" values
@@ -50,4 +51,15 @@ begin
   insert into public."UsoCuota" ("userId", tipo, clave, usado) values (p_user, p_tipo, v_clave_v, p_cantidad) on conflict ("userId", tipo, clave) do update set usado = public."UsoCuota".usado + p_cantidad, "actualizadoEn" = now();
   insert into public."UsoCuota" ("userId", tipo, clave, usado) values (p_user, p_tipo, v_clave_d, p_cantidad) on conflict ("userId", tipo, clave) do update set usado = public."UsoCuota".usado + p_cantidad, "actualizadoEn" = now();
   return jsonb_build_object('permitido', true, 'plan', v_plan, 'usadoDia', v_usado_d + p_cantidad, 'limiteDia', v_lim."limiteDia", 'usadoVentana', v_usado_v + p_cantidad, 'limiteVentana', v_lim."limiteVentana", 'ventana', v_lim.ventana);
+end; $function$;
+
+-- devolver_cuota tal como está hoy en producción (pg_get_functiondef, 01/01/2027): no depende del tipo
+create or replace function public.devolver_cuota(p_user text, p_tipo text, p_cantidad integer default 1)
+ returns void language plpgsql security definer set search_path to 'public' as $function$
+declare v_ahora timestamp := (now() at time zone 'utc');
+begin
+  if p_cantidad is null or p_cantidad < 1 or p_cantidad > 50 then return; end if;
+  perform pg_advisory_xact_lock(hashtextextended(p_user || ':' || p_tipo, 0));
+  update public."UsoCuota" set usado = greatest(usado - p_cantidad, 0), "actualizadoEn" = now()
+   where "userId" = p_user and tipo = p_tipo and clave in ('T', 'M:' || to_char(v_ahora, 'YYYY-MM'), 'D:' || to_char(v_ahora, 'YYYY-MM-DD'));
 end; $function$;

@@ -471,6 +471,7 @@ async function atender(req, registro) {
       if (json?.access_token) return { ok: true, datos: json, mensaje: "" };
       return { ok: false, datos: json, mensaje: String(json?.message ?? json?.msg ?? json?.error_response?.msg ?? "AliExpress no devolvió el token").slice(0, 300) };
     } catch (e) {
+      registro.anotar({ endpoint: `/rest${ruta}`, ok: false, ms: 0 });
       return { ok: false, datos: null, mensaje: `No se pudo conectar con AliExpress (${e.message})` };
     }
   }

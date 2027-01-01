@@ -48,3 +48,8 @@ commit;
 drop function if exists public.registrar_llamadas_proveedor(jsonb, jsonb);
 drop table if exists public."LlamadaProveedorDia";
 drop table if exists public."CuentaProveedorEstado";
+
+-- Reserva de productos activos (005)
+drop function if exists public.reservar_plaza_activo(text, text);
+drop function if exists public.liberar_plaza_activo(text, text);
+drop table if exists public."ReservaActivo";

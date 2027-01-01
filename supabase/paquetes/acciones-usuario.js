@@ -327,6 +327,9 @@ function respuestaPublica(r, esAdmin) {
   if (r?.devuelto) salida.devuelto = true;
   return salida;
 }
+function llamarProveedorCon(origen, provider, cuerpo) {
+  return llamarProveedor(provider, { ...cuerpo, origen });
+}
 async function llamarProveedor(provider, cuerpo) {
   const funcion = FUNCION_DE_PROVEEDOR[provider];
   if (!funcion) return { ok: false, error: "Ese producto no es de un proveedor admitido" };
@@ -344,6 +347,7 @@ Deno.serve(async (req) => {
   const jwt = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
   const interna = jwt !== "" && jwt === Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   const uid = interna ? req.headers.get("x-usuario") ?? void 0 : (await servicio.auth.getUser(jwt)).data?.user?.id;
+  const origenLlamada = interna && req.headers.get("x-origen") === "asistente" ? "asistente" : "usuario";
   if (!uid) return responder({ ok: false, codigo: "sesion", error: "Sesión no válida" }, 401);
   const cuerpo = await req.json().catch(() => ({}));
   const accion = String(cuerpo?.accion ?? "");
@@ -471,7 +475,7 @@ Deno.serve(async (req) => {
           tipoGastado = c.tipo;
         }
       }
-      const r = await llamarProveedor(proveedor, { accion: "buscar", palabra, pagina, tamano: 24, orden });
+      const r = await llamarProveedorCon(origenLlamada, proveedor, { accion: "buscar", palabra, pagina, tamano: 24, orden });
       const llamadasReales = Number(r?.llamadasACj ?? r?.llamadasAAliExpress ?? 0);
       if (llamadasReales > 0) await servicio.rpc("sumar_llamadas_proveedor", { p_proveedor: proveedor, p_llamadas: llamadasReales, p_rechazos: r?.ok ? 0 : 1 });
       if (!r?.ok) {
@@ -530,7 +534,7 @@ Deno.serve(async (req) => {
         if (!c.data?.permitido) return responder({ ok: false, codigo: "cuota", error: mensajeDeCuota("BUSQUEDA", c.data), cuota: c.data });
         gastado = true;
       }
-      const r = await llamarProveedor(proveedor, { accion: "buscar_foto", imagen });
+      const r = await llamarProveedorCon(origenLlamada, proveedor, { accion: "buscar_foto", imagen });
       const llamadasReales = Number(r?.llamadasAAliExpress ?? 0);
       if (llamadasReales > 0) await servicio.rpc("sumar_llamadas_proveedor", { p_proveedor: proveedor, p_llamadas: llamadasReales, p_rechazos: r?.ok ? 0 : 1 });
       if (!r?.ok) {
@@ -581,7 +585,7 @@ Deno.serve(async (req) => {
           if (!c.data?.permitido) return responder({ ok: false, codigo: "cuota", error: mensajeDeCuota("COTIZACION_ENVIO", c.data), cuota: c.data });
           gastado = 1;
         }
-        const r = await llamarProveedor(itemC.provider, { accion: "envio_variantes", id: itemIdC, vids: [calc.variante.vid], paises: [paisC], cantidad: cantidad2 });
+        const r = await llamarProveedorCon(origenLlamada, itemC.provider, { accion: "envio_variantes", id: itemIdC, vids: [calc.variante.vid], paises: [paisC], cantidad: cantidad2 });
         const llamadasReales = Number(r?.llamadasACj ?? r?.llamadasAAliExpress ?? 0);
         if (llamadasReales > 0) await servicio.rpc("sumar_llamadas_proveedor", { p_proveedor: itemC.provider, p_llamadas: llamadasReales, p_rechazos: 0 });
         fichaC = await leerFicha();
@@ -638,7 +642,7 @@ Deno.serve(async (req) => {
         if (!c.data?.permitido) return responder({ ok: false, codigo: "cuota", error: mensajeDeCuota("COTIZACION_ENVIO", c.data), cuota: c.data });
         gastadoV = true;
       }
-      const respuesta = await llamarProveedor(itemV.provider, {
+      const respuesta = await llamarProveedorCon(origenLlamada, itemV.provider, {
         accion: "envio_variantes",
         id: itemIdV,
         vids: [...new Set(pendientes.map((p) => p.vid))],
@@ -701,7 +705,7 @@ Deno.serve(async (req) => {
       if (!c.data?.permitido) return responder({ ok: false, codigo: "cuota", error: mensajeDeCuota(tipo, c.data), cuota: c.data });
       cupoGastado = true;
     }
-    const respuesta = accion === "completar_ficha" ? await llamarProveedor(item.provider, { accion: "detalle", ids: [itemId] }) : await llamarProveedor(item.provider, { accion: "envio", ids: [itemId], paises: paisesPendientes });
+    const respuesta = accion === "completar_ficha" ? await llamarProveedorCon(origenLlamada, item.provider, { accion: "detalle", ids: [itemId] }) : await llamarProveedorCon(origenLlamada, item.provider, { accion: "envio", ids: [itemId], paises: paisesPendientes });
     const llamadasReales = Number(respuesta?.llamadasACj ?? respuesta?.llamadasAAliExpress ?? 0);
     if (llamadasReales > 0) await servicio.rpc("sumar_llamadas_proveedor", { p_proveedor: item.provider, p_llamadas: llamadasReales, p_rechazos: 0 });
     const fallos = (Array.isArray(respuesta?.informe) ? respuesta.informe : []).filter((i) => i && i.ok === false);

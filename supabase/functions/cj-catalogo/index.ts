@@ -284,7 +284,14 @@ async function atender(req: Request, registro: RegistroLlamadas): Promise<Respon
     const t = setTimeout(() => control.abort(), 25_000);
     try {
       const inicioLlamada = Date.now();
-      const res = await fetch(url, { ...init, signal: control.signal });
+      let res: Response;
+      try {
+        res = await fetch(url, { ...init, signal: control.signal });
+      } catch (e) {
+        // Sin respuesta (red o tiempo agotado): la llamada pudo llegar a CJ, así que también se anota
+        registro.anotar({ endpoint: url, ok: false, ms: Date.now() - inicioLlamada });
+        throw e;
+      }
       const json: any = await res.json().catch(() => ({}));
       const limite = res.status === 429 || /too many|limit/i.test(String(json?.message ?? ""));
       registro.anotar({ endpoint: url, ok: res.ok && json?.result !== false, limite, ms: Date.now() - inicioLlamada });

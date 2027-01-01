@@ -2,9 +2,10 @@
  * Cola del vigilante (monitor-proveedor): qué productos toca revisar y cada cuánto. Lógica pura, sin base ni red (Node y Deno).
  *
  * D3 de la misión de cierre (01/01/2027):
- *  · OCIOSO pasa de 24 h a 60 h (dentro de la horquilla 48–72 h acordada): un producto que nadie compra ni está por agotarse no
- *    necesita gastar cuota del proveedor cada día. URGENTE (1 h) y NORMAL (6 h) no cambian.
- *  · Se lee TODO por páginas (`leerPorPaginas`): antes se cortaba en 2.000 productos y 5.000 líneas de pedido sin avisar.
+ *  · OCIOSO: 60 h (horquilla 48–72 h) SOLO en cuentas de la oferta 2027; las cuentas de hoy («legado») siguen con 24 h (derechos
+ *    adquiridos; revisión de ChatGPT). URGENTE (1 h) y NORMAL (6 h) no cambian. Todo se comprueba siempre al vender.
+ *  · Se lee por páginas (`leerPorPaginas`). Si hay más productos de los que caben en una vuelta, la lectura ROTA (`ventanaLectura`):
+ *    cada vuelta empieza en otro sitio y en pocas vueltas se ven todos, sin estado guardado (antes empezaba siempre por el mismo).
  *  · Tope de vigilados por plan (`aplicarTopeVigilados`): solo rige si la base tiene la oferta 2027 y la cuenta está en esa versión;
  *    con la versión de hoy (`legado`) no hay tope y todo sigue igual. Con 0 (Gratis 2027) no hay vigilancia periódica: se vigila lo
  *    URGENTE igualmente (pedidos pagados o casi agotado), porque ahí está el dinero del comprador.
@@ -12,6 +13,33 @@
  */
 export type Nivel = 'urgente' | 'normal' | 'ocioso';
 export const INTERVALO_MS: Record<Nivel, number> = { urgente: 3_600_000, normal: 6 * 3_600_000, ocioso: 60 * 3_600_000 };
+export const OCIOSO_LEGADO_MS = 24 * 3_600_000;
+/** Plazo hasta la próxima revisión. Si alguno de los dueños sigue en la versión de hoy, lo ocioso se queda en 24 h. */
+export const intervaloDe = (nivel: Nivel, algunoLegado: boolean) => (nivel === 'ocioso' && algunoLegado ? OCIOSO_LEGADO_MS : INTERVALO_MS[nivel]);
+
+/**
+ * Qué trozo leer en esta vuelta cuando hay más filas (`total`) que las que caben (`maximo`). `vuelta` cambia en cada ejecución
+ * (p. ej. el número de bloque de 10 minutos): cada vuelta empieza donde acabó la anterior y da la vuelta al final.
+ * Con total ≤ máximo se lee todo. Devuelve rangos [desde, hasta] inclusivos.
+ */
+export function ventanaLectura(total: number, maximo: number, vuelta: number): [number, number][] {
+  if (total <= maximo) return total > 0 ? [[0, total - 1]] : [];
+  const inicio = (vuelta * maximo) % total;
+  const fin = inicio + maximo - 1;
+  return fin < total ? [[inicio, fin]] : [[inicio, total - 1], [0, fin - total]];
+}
+
+/** Tope de vigilados por cuenta SIN una llamada por cuenta: con la versión y el plan de cada una y la tabla de la oferta. */
+export function topeDeCuenta(
+  cuenta: { plan: string; planVersion?: string | null; sinLimite?: boolean },
+  capacidades: { version: string; plan: string; vigilados: number | null }[],
+): number | null {
+  const version = cuenta.planVersion ?? 'legado';
+  if (cuenta.sinLimite || version === 'legado') return null;
+  const plan = cuenta.plan === 'TRIAL' ? 'GRATIS' : cuenta.plan;
+  const c = capacidades.find((x) => x.version === version && x.plan === plan);
+  return c ? c.vigilados : 0; // versión nueva sin fila = lo más prudente (sin vigilancia periódica; lo urgente siempre entra)
+}
 export const ORDEN_NIVEL: Record<Nivel, number> = { urgente: 0, normal: 1, ocioso: 2 };
 export const TAMANO_PAGINA = 1000;
 

@@ -1054,10 +1054,12 @@ async function aplicarPlanConjunto(uid, vendedor, simulada) {
   const equivalente = planDesdeRetador(vendedor);
   if (equivalente) {
     if (sePuedeAplicar(u)) {
-      await servicio.from("User").update({ plan: equivalente.plan, planOrigen: "RETADOR", planElegidoEn: u.planElegidoEn ?? ahora(), ...equivalente.version !== "legado" ? { planVersion: equivalente.version } : {} }).eq("id", uid);
+      const { error } = await servicio.from("User").update({ plan: equivalente.plan, planOrigen: "RETADOR", planElegidoEn: u.planElegidoEn ?? ahora(), ...equivalente.version !== "legado" ? { planVersion: equivalente.version } : {} }).eq("id", uid);
+      if (error) console.error("plan_conjunto: no se pudo aplicar el plan de Retador", error.code ?? "", (error.message ?? "").slice(0, 120));
     }
   } else if (u.planOrigen === "RETADOR") {
-    await servicio.from("User").update({ plan: "TRIAL", planOrigen: "PROPIO" }).eq("id", uid);
+    const { error } = await servicio.from("User").update({ plan: "TRIAL", planOrigen: "PROPIO" }).eq("id", uid);
+    if (error) console.error("plan_conjunto: no se pudo devolver al plan gratuito", error.code ?? "", (error.message ?? "").slice(0, 120));
   }
 }
 async function marcarSinVinculo(tienda) {
@@ -1611,18 +1613,38 @@ function preciosPaisDe(previo, hoyPorSku, tarifas) {
   };
   return { paises, previos, calcular };
 }
-async function comprobarTopeActivos(uid) {
-  const r = await servicio.rpc("capacidad_de_usuario", { p_user: uid });
-  const tope = r.error ? null : r.data?.activos;
-  if (typeof tope !== "number") return;
-  const { count } = await servicio.from("Product").select("id", { count: "exact", head: true }).eq("userId", uid).not("storeProductId", "is", null).in("status", ["ACTIVE", "PAUSED", "OUT_OF_STOCK", "DRAFT"]);
-  if ((count ?? 0) >= tope) {
-    throw new ErrorApp("tope_activos", `Tu plan permite ${tope} productos activos con DropshipPilot y ya los tienes. Elimina alguno o sube de plan para publicar más.`, { tope, activos: count ?? 0 });
+var NO_EXISTE_FUNCION = /PGRST202|42883|could not find the function|does not exist/i;
+async function reservarPlazaActivo(uid, clave) {
+  const nada = async () => {
+  };
+  const r = await servicio.rpc("reservar_plaza_activo", { p_user: uid, p_clave: clave.slice(0, 120) });
+  if (r.error) {
+    if (!NO_EXISTE_FUNCION.test(`${r.error.code ?? ""} ${r.error.message ?? ""}`)) throw new ErrorApp("tope_sin_comprobar", "No se pudo comprobar cuántos productos puedes tener activos. No se ha publicado nada; inténtalo en un momento.");
+    const c = await servicio.rpc("capacidad_de_usuario", { p_user: uid });
+    if (c.error && !NO_EXISTE_FUNCION.test(`${c.error.code ?? ""} ${c.error.message ?? ""}`)) throw new ErrorApp("tope_sin_comprobar", "No se pudo comprobar cuántos productos puedes tener activos. No se ha publicado nada; inténtalo en un momento.");
+    if (!c.error && typeof c.data?.activos === "number") throw new ErrorApp("tope_sin_comprobar", "No se pudo comprobar cuántos productos puedes tener activos. No se ha publicado nada; inténtalo en un momento.");
+    return nada;
   }
+  const d = r.data;
+  if (!d?.permitido) {
+    if (d?.motivo === "tope") throw new ErrorApp("tope_activos", `Tu plan permite ${d.tope} productos activos con DropshipPilot y ya los tienes${d.enCurso ? " (contando los que se están publicando ahora)" : ""}. Elimina alguno o sube de plan para publicar más.`, { tope: d.tope, activos: d.activos });
+    throw new ErrorApp("tope_sin_comprobar", "No se pudo comprobar cuántos productos puedes tener activos. No se ha publicado nada; inténtalo en un momento.");
+  }
+  if (d.sinTope) return nada;
+  return async () => {
+    await servicio.rpc("liberar_plaza_activo", { p_user: uid, p_clave: clave.slice(0, 120) });
+  };
 }
 async function accionPublicar(uid, cuerpo) {
   const tienda = await tiendaPropia(uid, cuerpo.storeId);
-  await comprobarTopeActivos(uid);
+  const liberarPlaza = await reservarPlazaActivo(uid, `${tienda.id}:${String(cuerpo.itemId ?? "")}`);
+  try {
+    return await publicarConPlaza(uid, cuerpo, tienda);
+  } finally {
+    await liberarPlaza().catch(() => void 0);
+  }
+}
+async function publicarConPlaza(uid, cuerpo, tienda) {
   const cfg = await configDe(tienda);
   await guardarConfig(tienda, cfg);
   const tarifas = tarifasDeConfig(cfg);

@@ -110,10 +110,14 @@ async function aplicarPlanConjunto(uid: string, vendedor: any, simulada: boolean
   if (equivalente) {
     if (sePuedeAplicar(u)) {
       // La versión de la oferta solo se escribe cuando no es la de hoy (la columna existe solo tras la migración de la oferta 2027)
-      await servicio.from("User").update({ plan: equivalente.plan, planOrigen: "RETADOR", planElegidoEn: u.planElegidoEn ?? ahora(), ...(equivalente.version !== "legado" ? { planVersion: equivalente.version } : {}) }).eq("id", uid);
+      // Nunca se baja la versión de la oferta de una cuenta (derechos adquiridos): solo se sube a la que anuncia Retador
+      const { error } = await servicio.from("User").update({ plan: equivalente.plan, planOrigen: "RETADOR", planElegidoEn: u.planElegidoEn ?? ahora(), ...(equivalente.version !== "legado" ? { planVersion: equivalente.version } : {}) }).eq("id", uid);
+      if (error) console.error("plan_conjunto: no se pudo aplicar el plan de Retador", error.code ?? "", (error.message ?? "").slice(0, 120));
     }
   } else if (u.planOrigen === "RETADOR") {
-    await servicio.from("User").update({ plan: "TRIAL", planOrigen: "PROPIO" }).eq("id", uid);
+    // Deja de ser conjunto: vuelve al plan gratuito de su versión (la versión de la oferta NO se toca)
+    const { error } = await servicio.from("User").update({ plan: "TRIAL", planOrigen: "PROPIO" }).eq("id", uid);
+    if (error) console.error("plan_conjunto: no se pudo devolver al plan gratuito", error.code ?? "", (error.message ?? "").slice(0, 120));
   }
 }
 
@@ -812,23 +816,45 @@ function preciosPaisDe(previo: any, hoyPorSku: Map<string, VariantePreparada>, t
 }
 
 /**
- * Oferta 2027 (PROPUESTA, `supabase/propuestas/2027`): cuántos productos activos puede tener la cuenta con DropshipPilot.
- * Solo rige si la base tiene `capacidad_de_usuario` y la cuenta está en una versión con tope (legado = sin tope propio, como hoy).
- * Se comprueba ANTES de llamar a nadie: nunca se cobra ni se publica algo que luego haya que retirar.
+ * Oferta 2027 (PROPUESTA, `supabase/propuestas/2027/005`): tope de productos activos con DropshipPilot, SIN carreras.
+ * Se RESERVA la plaza en la base (bloqueo por cuenta) ANTES de llamar a Retador y se libera al terminar, salga bien o mal; dos
+ * publicaciones a la vez no pueden pasarse del tope. Las cuentas «legado» (todas hoy) y «sin límite» no tienen tope.
+ *  · Si la base no tiene la función (migración sin aplicar): solo se sigue si la cuenta tampoco tiene tope en su capacidad (legado).
+ *  · Cualquier otro error: NO se publica (se falla cerrado) y se dice que se reintente.
+ * Devuelve la función que libera la plaza (o una vacía).
  */
-async function comprobarTopeActivos(uid: string) {
-  const r = await servicio.rpc("capacidad_de_usuario", { p_user: uid });
-  const tope = r.error ? null : (r.data as any)?.activos;
-  if (typeof tope !== "number") return;
-  const { count } = await servicio.from("Product").select("id", { count: "exact", head: true }).eq("userId", uid).not("storeProductId", "is", null).in("status", ["ACTIVE", "PAUSED", "OUT_OF_STOCK", "DRAFT"]);
-  if ((count ?? 0) >= tope) {
-    throw new ErrorApp("tope_activos", `Tu plan permite ${tope} productos activos con DropshipPilot y ya los tienes. Elimina alguno o sube de plan para publicar más.`, { tope, activos: count ?? 0 });
+const NO_EXISTE_FUNCION = /PGRST202|42883|could not find the function|does not exist/i;
+async function reservarPlazaActivo(uid: string, clave: string): Promise<() => Promise<void>> {
+  const nada = async () => {};
+  const r = await servicio.rpc("reservar_plaza_activo", { p_user: uid, p_clave: clave.slice(0, 120) });
+  if (r.error) {
+    if (!NO_EXISTE_FUNCION.test(`${r.error.code ?? ""} ${r.error.message ?? ""}`)) throw new ErrorApp("tope_sin_comprobar", "No se pudo comprobar cuántos productos puedes tener activos. No se ha publicado nada; inténtalo en un momento.");
+    const c = await servicio.rpc("capacidad_de_usuario", { p_user: uid });
+    if (c.error && !NO_EXISTE_FUNCION.test(`${c.error.code ?? ""} ${c.error.message ?? ""}`)) throw new ErrorApp("tope_sin_comprobar", "No se pudo comprobar cuántos productos puedes tener activos. No se ha publicado nada; inténtalo en un momento.");
+    if (!c.error && typeof (c.data as any)?.activos === "number") throw new ErrorApp("tope_sin_comprobar", "No se pudo comprobar cuántos productos puedes tener activos. No se ha publicado nada; inténtalo en un momento.");
+    return nada; // legado: como hoy
   }
+  const d: any = r.data;
+  if (!d?.permitido) {
+    if (d?.motivo === "tope") throw new ErrorApp("tope_activos", `Tu plan permite ${d.tope} productos activos con DropshipPilot y ya los tienes${d.enCurso ? " (contando los que se están publicando ahora)" : ""}. Elimina alguno o sube de plan para publicar más.`, { tope: d.tope, activos: d.activos });
+    throw new ErrorApp("tope_sin_comprobar", "No se pudo comprobar cuántos productos puedes tener activos. No se ha publicado nada; inténtalo en un momento.");
+  }
+  if (d.sinTope) return nada;
+  return async () => { await servicio.rpc("liberar_plaza_activo", { p_user: uid, p_clave: clave.slice(0, 120) }); };
 }
 
 async function accionPublicar(uid: string, cuerpo: any) {
   const tienda = await tiendaPropia(uid, cuerpo.storeId);
-  await comprobarTopeActivos(uid);
+  // Plaza reservada hasta que termina la publicación; al acabar (bien o mal) se libera: si salió bien, el producto ya cuenta como activo
+  const liberarPlaza = await reservarPlazaActivo(uid, `${tienda.id}:${String(cuerpo.itemId ?? "")}`);
+  try {
+    return await publicarConPlaza(uid, cuerpo, tienda);
+  } finally {
+    await liberarPlaza().catch(() => undefined);
+  }
+}
+
+async function publicarConPlaza(uid: string, cuerpo: any, tienda: any) {
   const cfg = await configDe(tienda);
   await guardarConfig(tienda, cfg);
   const tarifas = tarifasDeConfig(cfg);

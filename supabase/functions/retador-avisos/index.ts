@@ -19,7 +19,7 @@
  */
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { debeProcesarseAviso } from "./avisos-estado.ts";
+import { debeProcesarseAviso, reclamarAviso, type AlmacenAvisos } from "./avisos-estado.ts";
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
 
@@ -91,6 +91,21 @@ async function procesar(aviso: any) {
   }
 }
 
+/** Operaciones atómicas sobre `AvisoRetador` para tomar un aviso (ver `reclamarAviso`). */
+const almacenAvisos: AlmacenAvisos = {
+  async insertar(fila) {
+    const { error } = await servicio.from("AvisoRetador").insert(fila);
+    if (!error) return "insertado";
+    return /duplicate|unique|23505/i.test(`${error.code ?? ""} ${error.message ?? ""}`) ? "duplicado" : "error";
+  },
+  async reclamarSiLibre(id, limite, ahora) {
+    const { data, error } = await servicio.from("AvisoRetador").update({ recibidoEn: ahora, procesadoEn: null, error: null })
+      .eq("id", id).or(`error.not.is.null,and(procesadoEn.is.null,recibidoEn.lt.${limite})`).select("id");
+    if (error) return "error";
+    return (data ?? []).length === 1;
+  },
+};
+
 /** ¿Hay que (re)procesar este aviso? Nuevo, fallado, o a medias hace más de 2 minutos. Lógica en `avisos-estado.ts` (con pruebas). */
 const debeProcesarse = debeProcesarseAviso;
 
@@ -121,6 +136,8 @@ Deno.serve(async (req) => {
       let hechos = 0;
       for (const a of pendientes ?? []) {
         if (!debeProcesarse(a, Date.now()) || a.tipo === "prueba") continue;
+        // Misma toma atómica que al recibir: si otro proceso lo está haciendo, no se duplica
+        if ((await almacenAvisos.reclamarSiLibre(String(a.id), new Date(Date.now() - 2 * 60_000).toISOString(), new Date().toISOString())) !== true) continue;
         await procesarYAnotar(String(a.id), { id: a.id, tipo: a.tipo, vendedor_id: a.vendedorId });
         hechos += 1;
       }
@@ -147,14 +164,11 @@ Deno.serve(async (req) => {
   const id = String(aviso?.id ?? req.headers.get("x-retador-aviso-id") ?? "");
   if (!id || id.length > 200 || typeof aviso?.tipo !== "string") return responder({ ok: false, error: "Aviso incompleto" }, 400);
 
-  // Sin duplicados: un mismo `id` ya procesado BIEN se contesta con éxito sin repetir el trabajo. Si la vez anterior falló, o se quedó a
-  // medias hace más de 2 minutos (el proceso se cortó), el reintento de Retador lo vuelve a hacer; si está en marcha ahora, no se duplica.
-  const { data: previo } = await servicio.from("AvisoRetador").select("id,procesadoEn,error,recibidoEn").eq("id", id).maybeSingle();
-  if (!debeProcesarse(previo, Date.now())) return responder({ ok: true, duplicado: true });
-  if (!previo) {
-    const { error } = await servicio.from("AvisoRetador").insert({ id, tipo: aviso.tipo.slice(0, 60), vendedorId: aviso.vendedor_id ? String(aviso.vendedor_id).slice(0, 100) : null });
-    if (error && !/duplicate|unique/i.test(error.message)) return responder({ ok: false, error: "No se pudo anotar el aviso" }, 500);
-  }
+  // Sin duplicados y sin carreras: solo procesa quien TOMA el aviso de forma atómica (`reclamarAviso`, con pruebas). Un aviso ya
+  // procesado bien, o en marcha ahora, se contesta «duplicado» con éxito; uno que falló o se cortó se vuelve a hacer.
+  const toma = await reclamarAviso(almacenAvisos, { id, tipo: aviso.tipo.slice(0, 60), vendedorId: aviso.vendedor_id ? String(aviso.vendedor_id).slice(0, 100) : null }, Date.now());
+  if (toma === "error") return responder({ ok: false, error: "No se pudo anotar el aviso" }, 500);
+  if (toma === "duplicado") return responder({ ok: true, duplicado: true });
   if (aviso.tipo === "prueba") {
     await servicio.from("AvisoRetador").update({ procesadoEn: new Date().toISOString() }).eq("id", id);
     return responder({ ok: true });
