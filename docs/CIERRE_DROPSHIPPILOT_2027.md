@@ -8,6 +8,8 @@ inicial, en la que los seis hitos estaban «Pendiente». No registra estimacione
 
 - **App publicada:** **v98** (commit `d24ab48` en `main`). Página de planes: https://retadordps.github.io/HERMES-/planes/
 - **En el servidor:** medición pasiva de proveedores (DP2) y compatibilidad dormida con los planes 2027 (DP4). Oferta 2027 **apagada**.
+- **Medición:** primera fila real (AliExpress, vigilante, 15:20 UTC), igual que el contador antiguo. CJ, todavía sin tráfico. La semana se consulta
+  desde el 09/01 UTC con `docs/consultas/medicion-proveedores-7-dias.sql`.
 - **Rama de trabajo:** `planificacion/planes-rentabilidad-2027`.
 - **Entregas con fecha y evidencia:** [AVANCE_CLAUDE_DP_2027.md](AVANCE_CLAUDE_DP_2027.md).
 

@@ -2,7 +2,7 @@
 
 Una entrada por entrega, la más reciente arriba. Misión: [COORDINACION_TRES_CLAUDE_2027.md](COORDINACION_TRES_CLAUDE_2027.md).
 
-## DP4 · Compatibilidad dormida con los planes 2027 — TERMINADA (01/01/2027, desde las 15:13 UTC)
+## DP4 · Compatibilidad dormida con los planes 2027 — TERMINADA (01/01/2027, 15:13–15:31 UTC)
 
 Orden: [ORDEN_FINAL_COMPATIBILIDAD_DP_2027.md](ORDEN_FINAL_COMPATIBILIDAD_DP_2027.md). Los cinco actos se hicieron por separado. **No cambia
 nada para nadie:** ni planes, ni límites, ni precios, ni cobros. La app sigue en **v98**.
@@ -32,7 +32,9 @@ con el commit de la tabla. La medición tiene su propia marcha atrás (`901_…`
 - `acciones-usuario` y `retador-tienda`: 401 «Sesión no válida» sin sesión.
 - Con la cuenta vinculada, por el asistente y solo leyendo: la cuenta conserva plan y derechos. Preparar un producto da lo mismo con la v24 y
   con la v25 (mínimo 16,52, propuesto 20,99, «te quedan» 4,76, envío exacto 1,99), con la configuración y las tarifas pedidas a Retador.
-- `monitor-proveedor`: PENDIENTE de ver el primer barrido ordinario con la v7 (15:30 UTC).
+- `monitor-proveedor`: barrido ordinario de las 15:30 con la v7, sin provocarlo: 28 vigilados, `fueraDelPlan` 0, 0 fallos, 0 llamadas y los
+  mismos niveles que con la v6 (1 urgente, 27 ociosos). No tocaba revisar ningún producto: la primera revisión real con la v7 es hacia las 16:20 UTC.
+- `pedidos-barrido` de las 15:30 llamó a la `retador-tienda` nueva para las 3 tiendas: 3 respuestas correctas, 0 errores.
 
 **Comparación con lo que estaba desplegado** (`tests/despliegue/`): se ejecutan la función publicada antes y la nueva con las mismas peticiones y
 se comparan respuesta, cupo, llamadas y escrituras, con Postgres local y proveedores y Retador simulados. Cubre Prueba, Starter, Pro, A medida, sin
