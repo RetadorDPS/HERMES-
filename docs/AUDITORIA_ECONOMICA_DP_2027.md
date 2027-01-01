@@ -243,6 +243,8 @@ lo que gasta Retador con sus compradores. Se debería bajar y reservar una parte
   rechazo** y 2 rechazos en total. El cupo diario de la app es, por tanto, **de al menos 2.286 llamadas** [MEDIDO]. Sin el pico del
   21–25/12, DropshipPilot gasta 23–76 llamadas al día.
 - Hubo algún rechazo suelto `AppApiCallLimit` al llamar en paralelo [MEDIDO ANTES], por eso todo va en serie.
+- **No hay una consulta oficial del cupo de AliExpress** (a diferencia de `/setting/get` de CJ): no aparece en la documentación pública
+  encontrada y no se ha probado a ciegas. Solo se ve en la consola de la app (open.aliexpress.com), con la sesión de Daniel.
 
 ### 3.3 Cuántas llamadas gasta cada operación (DropshipPilot v97)
 
