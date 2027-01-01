@@ -105,7 +105,7 @@ Hoy el adaptador **no está conectado** a las funciones desplegadas: se conecta 
 Cada paso espera a que el anterior esté comprobado:
 
 1. ~~Medición en DP~~ HECHO el 01/01/2027 (apartado 5).
-2. Medir una semana: resumen desde el 08/01/2027.
+2. Medir una semana: resumen desde el 09/01/2027 UTC.
 3. Retador construye la autoridad en preproducción y pasa las pruebas.
 4. Conectar `conCuota` en `cj-catalogo` en modo **no activo**: reserva, pero si la autoridad falla se sigue como hoy. Medir.
 5. Pasar a **activa**.

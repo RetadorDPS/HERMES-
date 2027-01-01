@@ -1,5 +1,5 @@
--- Resumen de la medición de proveedores (SOLO LECTURA). Ejecutar en el proyecto DropshipPilot desde el 08/01/2027.
--- La medición empezó el 01/01/2027 a las 14:41 UTC: ese día está incompleto, por eso la ventana empieza el 02/01.
+-- Resumen de la medición de proveedores (SOLO LECTURA). Ejecutar en el proyecto DropshipPilot desde el 09/01/2027 UTC (el 08 todavía es una ventana parcial).
+-- La medición empezó el 01/01/2027 a las 14:41 UTC: ese día está incompleto, por eso la ventana va del 02/01 al 08/01, los dos incluidos (UTC).
 
 -- 1) Gasto por día y proveedor, y comparación con el contador antiguo (UsoProveedorDia). Diferencias = rutas que no cuenta uno de los dos
 select coalesce(l.dia, u.dia) dia, coalesce(l.proveedor, u.proveedor) proveedor, l.llamadas, l.puntos puntos_estimados, l.errores, l.limites,

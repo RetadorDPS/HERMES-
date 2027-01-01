@@ -2,13 +2,70 @@
 
 Una entrada por entrega, la más reciente arriba. Misión: [COORDINACION_TRES_CLAUDE_2027.md](COORDINACION_TRES_CLAUDE_2027.md).
 
+## DP4 · Compatibilidad dormida con los planes 2027 — TERMINADA (01/01/2027, desde las 15:13 UTC)
+
+Orden: [ORDEN_FINAL_COMPATIBILIDAD_DP_2027.md](ORDEN_FINAL_COMPATIBILIDAD_DP_2027.md). Los cinco actos se hicieron por separado. **No cambia
+nada para nadie:** ni planes, ni límites, ni precios, ni cobros. La app sigue en **v98**.
+
+| Acto | Estado | Versión real | Marcha atrás |
+|---|---|---|---|
+| **B1** oferta 2027 apagada | APLICADO 15:13 y 15:16 | `20270101151307_planes_2027_enum`, `20270101151637_planes_2027_oferta` | `900_marcha_atras.sql`, apartado B1 |
+| **B2** reserva de productos activos | APLICADO 15:19 | `20270101151914_reserva_productos_activos` | `900_marcha_atras.sql`, apartado B2 (antes que B1) |
+| **B3** `acciones-usuario` | DESPLEGADA 15:20 | v16 → **v17** | Commit `a9b280430fb1808bbbcbd0c0332c8e5480604ff3` |
+| **B4** `retador-tienda` | DESPLEGADA 15:21 | v24 → **v25** | Commit `d2484cacaee784939685582cbcf2b13354b71dd3` |
+| **B5** `monitor-proveedor` | DESPLEGADA 15:21 | v6 → **v7** | Commit `d2484cacaee784939685582cbcf2b13354b71dd3` |
+
+Las tres funciones salen del commit de `main` `eaafc49ec53e9c89ed2d7bbd589ef9d984a0b11c`. Para volver atrás se despliega el `index.ts` de siempre
+con el commit de la tabla. La medición tiene su propia marcha atrás (`901_…`) y no se toca al deshacer los planes.
+
+**Comprobado en la base real**
+
+- Las 5 cuentas son idénticas antes y después (misma huella de todas sus columnas): Prueba, plan propio, versión `legado`. Productos,
+  `PlanLimite` y `PlanCapacidad`, también iguales.
+- Función de cupo de antes contra la nueva, en una transacción deshecha: 500 consumos, 0 diferencias (138 negados por límite en las dos).
+- Reserva de productos activos: las 5 cuentas sin tope y ninguna reserva escrita.
+- Permisos: un visitante no lee nada; un usuario con sesión solo ve su cuenta y los límites públicos, y no puede cambiar su plan ni su versión,
+  escribir la oferta, leer las reservas ni llamar a las funciones internas.
+
+**Comprobado en las funciones reales**
+
+- `acciones-usuario` y `retador-tienda`: 401 «Sesión no válida» sin sesión.
+- Con la cuenta vinculada, por el asistente y solo leyendo: la cuenta conserva plan y derechos. Preparar un producto da lo mismo con la v24 y
+  con la v25 (mínimo 16,52, propuesto 20,99, «te quedan» 4,76, envío exacto 1,99), con la configuración y las tarifas pedidas a Retador.
+- `monitor-proveedor`: PENDIENTE de ver el primer barrido ordinario con la v7 (15:30 UTC).
+
+**Comparación con lo que estaba desplegado** (`tests/despliegue/`): se ejecutan la función publicada antes y la nueva con las mismas peticiones y
+se comparan respuesta, cupo, llamadas y escrituras, con Postgres local y proveedores y Retador simulados. Cubre Prueba, Starter, Pro, A medida, sin
+límite, administrador, plan propio y conjunto, nombre y versión desconocidos y rechazos. **158 de 158** pruebas de la rama correctas.
+
+**Corregido antes de aplicar**
+
+- En esta base las tablas nuevas nacen con todos los permisos abiertos. La oferta los cierra ahora, con una prueba que lo exige.
+- **La oferta tiene dos llaves.** Aunque Retador anuncie `oferta_version`, DP no la aplica mientras su llave (`PlanOfertaActivacion`) esté
+  apagada. Tiene un modo de prueba para cuentas concretas. Abrirla necesita permiso de Daniel.
+- Un nombre de plan desconocido ya no baja la cuenta a Prueba. Una versión desconocida tampoco cambia nada.
+- La tienda pide siempre la configuración a Retador, como antes. Se quitó la memoria de 5 minutos que había en la rama.
+- El vigilante agrupaba por cuenta y eso podía cambiar el orden de revisión. Ahora conserva el orden de antes.
+
+**Medición de proveedores (solo lectura)**
+
+- AliExpress, primera fila real a las 15:20 UTC: 1 llamada del vigilante (`aliexpress.ds.product.get`, correcta, 1.583 ms). El contador antiguo subió también 1 (de 16 a 17): coinciden.
+- CJ no ha tenido tráfico desde el despliegue de la medición (14:41 UTC): **sin evidencia de filas todavía**. Su próxima revisión ordinaria es hacia las 22:20–22:40 UTC.
+- El 01/01 es un día parcial: el contador antiguo suma también lo anterior a las 14:41.
+- `CuentaProveedorEstado` sigue vacía: solo guarda el dato oficial de CJ.
+- La semana completa va del 02/01 al 08/01 UTC y se consulta **desde el 09/01**. El 08/01 todavía es una ventana parcial.
+
+**No comprobado:** publicar un producto de verdad, un pedido real, la oferta 2027 encendida y las pantallas con sesión real.
+
+**No hecho, fuera de la orden:** A5, A6, tareas y borrados (004), cron, cuota conjunta, cobros, IA y cambios en Retador.
+
 ## DP3 · Contrato del plan conjunto y cierre — TERMINADO (01/01/2027, 14:50 UTC)
 
 - **Contrato compartido:** `docs/contratos/plan-conjunto-2027.json`: campos, orden de activación, precios, capacidades, comisión y 13 casos de
   prueba. Claude B puede usarlo tal cual. La prueba obliga a que contrato, pantalla y límites preparados para la base digan lo mismo.
-- **Fallo encontrado y corregido (en la rama, sin desplegar):** con un plan conjunto y un nombre de plan desconocido, `retador-tienda` dejaba la
+- **Fallo encontrado y corregido (desplegado después, en DP4):** con un plan conjunto y un nombre de plan desconocido, `retador-tienda` dejaba la
   cuenta en Prueba. Hoy no afecta a nadie, porque Retador solo manda gratis, pro y premium. **Retador no debe anunciar `starter` ni
-  `oferta_version` hasta que DP despliegue `retador-tienda`.**
+  `oferta_version` hasta que Daniel autorice la activación** (DP ya está preparado, ver DP4).
 - **Comisión:** la manda siempre Retador en `dropship-config`. Una prueba impide que las cuentas lean el número de la propuesta. Con 20/15/12/10 %,
   de un margen de 20 USD el vendedor conserva 16, 17, 17,60 y 18 USD.
 - **Compatibilidad:** el contrato de hoy (Gratis → Prueba, Pro → Starter, Premium → Pro) da el mismo resultado que antes.
@@ -37,10 +94,10 @@ Una entrada por entrega, la más reciente arriba. Misión: [COORDINACION_TRES_CL
 |---|---|
 | Toda llamada de `cj-catalogo` y `ali-catalogo`: buscar, foto, ficha, envío, vigilancia, importar, descargas de administración, token y reintentos, también si fallan por red | `ali-callback` (autorizar la cuenta), `cj-pedido` (sin uso) y las fotos de `imagen-proveedor` (no gastan cuota) |
 | Puntos de CJ **estimados** con su tabla pública, y aparte el dato **oficial** de la cuenta cuando CJ lo manda en su respuesta | La cuota de AliExpress: no la publica. Un máximo histórico no es un límite |
-| Origen seguro: vigilante (`refrescar`), importar, vendedor (`buscar`, `buscar_foto`) y administración | Quién pide `detalle`, `envio` y `envio_variantes` (vendedor o vigilante): sale como «otro». Se resuelve al desplegar `acciones-usuario` y `monitor-proveedor`, hoy sin autorizar. «Vendedor» incluye lo que pide por el asistente |
+| Origen seguro: vigilante (`refrescar`), importar, vendedor (`buscar`, `buscar_foto`) y administración | Quién pide `detalle`, `envio` y `envio_variantes` (vendedor o vigilante): salía como «otro». Desde DP4 (v17 y v7) esas dos funciones mandan el origen. «Vendedor» incluye lo que pide por el asistente |
 | | Lo que gasta Retador con la misma cuenta de CJ: lo mide Retador |
 
-### Resumen a los siete días (solo lectura; repetir desde el 08/01/2027)
+### Resumen a los siete días (solo lectura; ejecutar desde el 09/01/2027 UTC)
 
 `docs/consultas/medicion-proveedores-7-dias.sql`
 

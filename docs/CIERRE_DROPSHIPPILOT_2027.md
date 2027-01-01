@@ -7,17 +7,18 @@ obligatoria [ARQUITECTURA_CATALOGO_IA_Y_LICENCIAS_2027.md](ARQUITECTURA_CATALOGO
 inicial, en la que los seis hitos estaban «Pendiente». No registra estimaciones como medidas.
 
 - **App publicada:** **v98** (commit `d24ab48` en `main`). Página de planes: https://retadordps.github.io/HERMES-/planes/
-- **Desplegado en la base:** medición pasiva de proveedores. Lo demás de la rama sigue sin desplegar.
+- **En el servidor:** medición pasiva de proveedores (DP2) y compatibilidad dormida con los planes 2027 (DP4). Oferta 2027 **apagada**.
 - **Rama de trabajo:** `planificacion/planes-rentabilidad-2027`.
 - **Entregas con fecha y evidencia:** [AVANCE_CLAUDE_DP_2027.md](AVANCE_CLAUDE_DP_2027.md).
 
-## Última ronda: DP1, DP2 y DP3 (coordinación de los tres Claude)
+## Última ronda: DP1 a DP4 (coordinación de los tres Claude)
 
 | Bloque | Estado | Commit | Resultado |
 |---|---|---|---|
 | **DP1** página de planes | PUBLICADA (v98) | `d24ab48` en `main` | Todo visible, sin «Ver más» ni desplegables. Comisión 20/15/12/10 % junto a lo que conserva el vendedor. 48 estados revisados en la dirección real publicada, 0 fallos. Publicación y comprobaciones de GitHub correctas |
 | **DP2** medición de proveedores | DESPLEGADA | `e748dafb` en `main` | Migración `20270101143938`, `cj-catalogo` v21 y `ali-catalogo` v30. Permisos comprobados en la base real. Primeras filas: ver el avance |
 | **DP3** contrato y cierre | TERMINADO | rama | Contrato del plan conjunto con 13 casos compartidos; corregido que un nombre de plan desconocido bajase a Prueba; contrato de cuota con sus seis operaciones; la comisión sale siempre de Retador (con prueba) |
+| **DP4** compatibilidad dormida | TERMINADA | `eaafc49` en `main` | B1 a B5 aplicados y comprobados por separado: 3 migraciones, `acciones-usuario` v17, `retador-tienda` v25 y `monitor-proveedor` v7. Las 5 cuentas, idénticas. 158 de 158 pruebas |
 
 **Leyenda:**
 
@@ -26,10 +27,12 @@ inicial, en la que los seis hitos estaban «Pendiente». No registra estimacione
 - **EN PREVIEW:** se ve en la vista previa, no en la app publicada.
 - **BLOQUEADO:** espera algo concreto, con su dueño.
 
-**En producción solo están** la página de la propuesta (v98) y la medición pasiva (DP2). Sin cobros, gastos, cambios de plan, cambios de
+**En producción están** la página de la propuesta (v98), la medición pasiva (DP2) y la compatibilidad dormida (DP4). Sin cobros, gastos, cambios de plan, cambios de
 comisión ni llamadas de prueba a proveedores.
 
 ## Resumen por hito (D0–D5, historia)
+
+Los estados de esta tabla son anteriores a DP4. De D1, D3 y D4 ya está en el servidor lo que detalla el avance de DP4.
 
 | Hito | Estado | Commit | Evidencia |
 |---|---|---|---|
@@ -40,7 +43,7 @@ comisión ni llamadas de prueba a proveedores.
 | D4 Consumo del vendedor y del administrador | TERMINADO · PROBADO (datos reales) · EN PREVIEW | `c73fe87` | «Tu consumo» en Facturación (usa la acción `uso`, YA desplegada). Panel «Consumo y capacidad» en Administración (acción `consumo_admin`, sin desplegar). Capturas `docs/capturas/consumo-2027/`. 2 pruebas |
 | D5 Licencias, IA, cierre y relevo | TERMINADO (documentos y módulos) · licencias BLOQUEADO | `6e43884` | `docs/MATRIZ_LICENCIAS_PROVEEDORES_2027.md`, `docs/contrato-ia-futura.md`, `_compartido/presupuesto-ia.ts`, `_compartido/catalogo-autorizado.ts` (3 pruebas), `docs/RELEVO_A_RETADOR_2027.md` |
 
-**Pruebas totales:** 134 de 134 pasan (01/01/2027) (`npx tsx --test tests/**/*.test.ts`). Los tipos están limpios (`npx tsc --noEmit`). La versión
+**Pruebas totales:** 158 de 158 pasan (01/01/2027) (`npx tsx --test tests/**/*.test.ts`). Los tipos están limpios (`npx tsc --noEmit`). La versión
 estática se construye bien (`RUTA_BASE=/HERMES- node scripts/estatico/construir.mjs`).
 
 ## Revisión de ChatGPT: estado de cada punto (R0–R3)
@@ -57,7 +60,7 @@ estática se construye bien (`RUTA_BASE=/HERMES- node scripts/estatico/construir
 | **P1** telemetría | CORREGIDO | `1beb1e4` | CJ anota también la llamada sin respuesta (red o tiempo). AliExpress anota el fallo del token. Origen «asistente» propagado desde el MCP a `acciones-usuario` e `importar-enlace` |
 | **P1** caché de configuración | CORREGIDO | `fa820fb` | Publicar, actualizar precios y activar el precio automático piden SIEMPRE la configuración fresca a Retador; la caché solo se usa para preparar y sincronizar |
 | **R1** conjunto | TERMINADO | — | Todo lo que depende de DP está corregido y probado |
-| **R2** producción | BLOQUEADO (autorización de Daniel, acto por acto) | — | Ver «Autorizaciones pendientes» |
+| **R2** producción | B1–B5 HECHOS en DP4; lo demás, BLOQUEADO (autorización de Daniel, acto por acto) | — | Ver «Autorizaciones pendientes» |
 | **R3** Retador | BLOQUEADO (Retador) | — | Autoridad de cuota persistente, aviso `pedido_nuevo` de prueba, identidad común de CJ, cuota de AliExpress, plan conjunto e IA. Ver el relevo |
 
 **Lo que sigue abierto de la revisión (no depende de DP o no es código):**

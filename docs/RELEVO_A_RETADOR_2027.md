@@ -1,13 +1,14 @@
 # Relevo de DropshipPilot a Retador (2027)
 
-> **ADENDA VIGENTE DE DANIEL (01/01/2027):** [ORDEN_FINAL_COMPATIBILIDAD_DP_2027.md](ORDEN_FINAL_COMPATIBILIDAD_DP_2027.md) autoriza únicamente el siguiente corte DP4, compatibilidad inactiva B1–B5 por acto y con condiciones (B5 condicionado); los estados históricos «sin autorizar» de los actos precisos autorizados quedan sustituidos, no significa que estén desplegados. No activar oferta 2027, derechos, cobro, cuota conjunta, A5/A6, 004, otros SQL ni otras funciones. Retador B debe esperar confirmación de versiones/compatibilidad antes de anunciar Starter/oferta_version activa.
-
+> **DP4 TERMINADO (01/01/2027):** B1 a B5 aplicados y comprobados. DP está preparado para la oferta 2027, que sigue **apagada**. Detalle en
+> [AVANCE_CLAUDE_DP_2027.md](AVANCE_CLAUDE_DP_2027.md). **Retador no debe anunciar `starter` ni `oferta_version` hasta que Daniel autorice la activación.**
 
 Actualizado: 01/01/2027. Sirve para desconectar el conector de DropshipPilot (DP), conectar el de Retador y seguir allí sin perder nada.
 Todo está en `RetadorDPS/HERMES-`, rama `planificacion/planes-rentabilidad-2027`: no hace falta volver a conectar DP para leerlo.
 
 - **App publicada:** **v98** (`main`, commit `d24ab48`). Página de planes: https://retadordps.github.io/HERMES-/planes/
-- **Desplegado en la base:** medición pasiva de CJ y AliExpress (`cj-catalogo` v21, `ali-catalogo` v30).
+- **En el servidor:** medición pasiva de CJ y AliExpress (`cj-catalogo` v21, `ali-catalogo` v30) y compatibilidad dormida con los planes 2027
+  (`acciones-usuario` v17, `retador-tienda` v25, `monitor-proveedor` v7).
 - **Sigue siendo propuesta:** los planes 2027, sus límites, sus precios y sus comisiones. Nadie paga ni cambia de plan.
 - **Evidencias de cada entrega:** [AVANCE_CLAUDE_DP_2027.md](AVANCE_CLAUDE_DP_2027.md). **Estado de los hitos:**
   [CIERRE_DROPSHIPPILOT_2027.md](CIERRE_DROPSHIPPILOT_2027.md).
@@ -18,12 +19,12 @@ Todo está en `RetadorDPS/HERMES-`, rama `planificacion/planes-rentabilidad-2027
 |---|---|---|
 | Oferta 2027 (precios, capacidades, comisión 20/15/12/10 %, anual = ×10) | `src/lib/planes/catalogo-2027.ts` (fuente única), `src/components/planes/planes-2027.tsx` | PUBLICADA como propuesta en `/planes/` (v98); no se puede contratar |
 | Contrato del plan conjunto con casos de prueba | `docs/contratos/plan-conjunto-2027.json`, `tests/planes/contrato-2027.test.ts` | Listo para que Retador lo use tal cual |
-| Planes en el servidor, versionados | `supabase/propuestas/2027/001`, `002` y `900` (marcha atrás) | Sin aplicar; probado en Postgres local |
-| Plan conjunto con nombres iguales | `supabase/functions/_compartido/plan-conjunto.ts` (`decidirPlanConjunto`) | En el código de `retador-tienda`, **sin desplegar**. Ver el aviso del apartado 2.1 |
-| Página = unidad, activos y vigilados por plan | `acciones-usuario` (`consumirPagina`, `capacidadDe`), `retador-tienda` (`reservarPlazaActivo` + `005_reserva_activos.sql`), `monitor-proveedor/cola.ts` | En el código, sin desplegar; si la base no tiene la migración, todo sigue como hoy. El tope de activos se reserva de forma atómica |
+| Planes en el servidor, versionados | `supabase/propuestas/2027/001`, `002` y `900` (marcha atrás) | **APLICADO**, con la oferta apagada y todas las cuentas en `legado` |
+| Plan conjunto con nombres iguales | `supabase/functions/_compartido/plan-conjunto.ts` (`decidirPlanConjunto`) | **DESPLEGADO** en `retador-tienda` v25 |
+| Página = unidad, activos y vigilados por plan | `acciones-usuario` (`consumirPagina`, `capacidadDe`), `retador-tienda` (`reservarPlazaActivo` + `005_reserva_activos.sql`), `monitor-proveedor/cola.ts` | **DESPLEGADO** y dormido: solo actúa con la oferta 2027 |
 | Medición de llamadas reales | `_compartido/registro-llamadas.ts`, migración `20270101143938` | **DESPLEGADA** el 01/01/2027 |
 | Cuota compartida (contrato, simulador, adaptador) | `_compartido/cuota-compartida.ts`, `docs/contrato-cuota-compartida.md` | Adaptador corregido (una operación = una llamada física; sin autoridad en modo activo no se llama). Falta la autoridad persistente en Retador |
-| Avisos fiables y caché de configuración | `retador-avisos` (`avisos-estado.ts`: toma atómica, `reintentar_pendientes`), `retador-tienda` (`configDe`, siempre fresca al publicar y al cambiar precios) | Sin desplegar |
+| Avisos fiables | `retador-avisos` (`avisos-estado.ts`: toma atómica, `reintentar_pendientes`) | Sin desplegar (A5) |
 | Mantenimiento de tareas | `004_mantenimiento_tareas.sql` | En simulación; necesita permiso |
 | Consumo del vendedor y del administrador | `src/lib/consumo/resumen.ts`, `src/components/consumo/*`, acción `consumo_admin` | En la vista previa; «Tu consumo» ya funciona con el servidor desplegado |
 | Licencias | `docs/MATRIZ_LICENCIAS_PROVEEDORES_2027.md`, `_compartido/catalogo-autorizado.ts` | Todo PENDIENTE; precarga, reutilización e IA bloqueadas |
@@ -33,9 +34,14 @@ Todo está en `RetadorDPS/HERMES-`, rama `planificacion/planes-rentabilidad-2027
 ## 2. Lo que tiene que construir Retador (DP no lo puede hacer)
 
 1. **Plan conjunto 2027.** Contrato y 13 casos en `docs/contratos/plan-conjunto-2027.json`.
-   - **Aviso importante:** no anunciar todavía `starter` ni `oferta_version` en `dropship-config`. La `retador-tienda` desplegada hoy (v24) no
-     conoce el nombre `starter`: con un plan conjunto, dejaría la cuenta en Prueba. Está corregido en la rama (`decidirPlanConjunto`), sin
-     desplegar. Orden: primero DP (B1 y B4 del apartado 4), después Retador, con una cuenta de prueba.
+   - **Aviso importante:** DP ya entiende `starter` y `oferta_version` (`retador-tienda` v25), pero **no hay que anunciarlos todavía**. Hacen falta
+     dos llaves: el anuncio de Retador y la de DP (`PlanOfertaActivacion`, hoy `apagada`). Con la de DP apagada, el anuncio no cambia a nadie.
+   - **Orden de activación** (cada paso, con permiso de Daniel):
+     1. Validar precios, capacidades y comisión, y abrir las plantillas a los cuatro planes en Retador.
+     2. En DP, poner la llave en `prueba` con UNA cuenta.
+     3. Retador anuncia `oferta_version = "2027-01"` solo a esa cuenta.
+     4. Comprobar plan, límites, comisión, plantillas y una sola factura, y que las demás cuentas no cambian.
+     5. Abrir al resto, con otro permiso.
    - Con `vendedor.oferta_version = "2027-01"` los nombres son iguales en las dos apps: gratis, starter, pro, premium. Sin ella sigue el
      contrato de hoy: Gratis → Prueba, Pro → Starter, Premium → Pro.
    - **Un solo cobro**, siempre en Retador. DP no cobra a quien tiene plan conjunto.
@@ -62,7 +68,8 @@ Todo está en `RetadorDPS/HERMES-`, rama `planificacion/planes-rentabilidad-2027
 
 **Desplegadas:**
 
-- `acciones-usuario` v16, `cj-catalogo` **v21**, `ali-catalogo` **v30** (estas dos, del 01/01/2027), `retador-tienda` v24, `mcp` v13, `monitor-proveedor` v6.
+- Del 01/01/2027: `cj-catalogo` **v21**, `ali-catalogo` **v30**, `acciones-usuario` **v17**, `retador-tienda` **v25** y `monitor-proveedor` **v7**.
+- `mcp` v13.
 - `retador-avisos` v2, `importar-enlace` v5, `pedidos-barrido` v2, `retador-desvincular` v1, `imagen-proveedor` v1, `fx-tasas` v1.
 - `ali-callback` v2, `compras-proveedor` v4 (apagada en la práctica), `cj-pedido` v1 (sin uso), `retador-simulado` v4 (solo
   administrador).
@@ -73,8 +80,7 @@ Todo está en `RetadorDPS/HERMES-`, rama `planificacion/planes-rentabilidad-2027
 
 **Cambiadas en la rama y SIN desplegar:**
 
-- Con paquete ya generado en `supabase/paquetes/`: `acciones-usuario`, `retador-tienda` y `monitor-proveedor`.
-- Con paquete también `mcp` (solo cambia la cabecera `x-origen: asistente`).
+- Con paquete en `supabase/paquetes/`: `mcp` (solo cambia la cabecera `x-origen: asistente`).
 - Sin paquete (se despliegan con sus archivos): `retador-avisos` e `importar-enlace`.
 
 ## 4. Qué está preparado y es seguro publicar (exactamente)
@@ -88,20 +94,20 @@ tiene marcha atrás.
 | # | Acto | Estado | Marcha atrás |
 |---|---|---|---|
 | A2 | Página `/planes` en la app (v98) | **HECHO** 01/01/2027, 14:38 UTC, commit `d24ab48` | `git revert d24ab48` en `main` |
-| A3 | Migración de la medición (003) | **HECHO** 01/01/2027, 14:39 UTC, `20270101143938` | Parte del 003 en `900_marcha_atras.sql`. Se puede dejar: nadie más usa esas tablas |
+| A3 | Migración de la medición (003) | **HECHO** 01/01/2027, 14:39 UTC, `20270101143938` | `901_marcha_atras_medicion_003.sql`. Se puede dejar: nadie más usa esas tablas |
 | A4 | `cj-catalogo` v21 y `ali-catalogo` v30 | **HECHO** 01/01/2027, 14:40 UTC, commit `e748dafb` | Volver a desplegar el `index.ts` de una línea con el commit `a9b280430fb1808bbbcbd0c0332c8e5480604ff3` (v20 y v29) |
 | A5 | Desplegar `retador-avisos` (un aviso repetido a la vez se procesa una sola vez; los que fallaron se rehacen) | Preparado, sin autorizar | Desplegar la versión anterior (v2) |
 | A6 | Desplegar `importar-enlace` y `mcp` (marcan el origen `asistente`) | **No hizo falta**: el origen se deduce de la acción. Sin desplegar | Desplegar la versión anterior |
 
-**B. Seguros tras comprobarlos en la base real (necesitan las migraciones del plan, sin activar la oferta)**
+**B. Compatibilidad dormida: HECHA el 01/01/2027 (DP4)**
 
-| # | Acto | Condición | Qué comprobar después |
+| # | Acto | Estado | Marcha atrás |
 |---|---|---|---|
-| B1 | Aplicar `001` y `002` | Ninguna cuenta cambia: todas quedan en `legado` | Como `authenticated` y con la clave de servicio: `consumir_cuota` responde igual que hoy (lo hace la prueba local con su definición real) |
-| B2 | Aplicar `005_reserva_activos.sql` | Requiere B1. Con `legado` no hay tope | `reservar_plaza_activo` devuelve `sinTope` para las cuentas de hoy |
-| B3 | Desplegar `acciones-usuario` | Sin B1 cae a lo de hoy; con B1 en `legado` responde igual. Añade el panel de consumo (solo administrador) | `uso` y una búsqueda: solo la página 1 gasta |
-| B4 | Desplegar `retador-tienda` | Tope de activos solo en la oferta 2027; configuración fresca al publicar; un plan conjunto con nombre desconocido ya no baja a nadie. **Obligatorio antes de que Retador anuncie la oferta 2027** | Abrir Productos y preparar un producto; publicar uno de prueba, con permiso |
-| B5 | Desplegar `monitor-proveedor` | Mismos plazos para las cuentas de hoy (ociosos 24 h). Lectura rotatoria | Una vuelta: `fueraDelPlan = 0` |
+| B1 | Oferta 2027 apagada | **HECHO** 15:13 y 15:16 UTC, `20270101151307` y `20270101151637` | `900_marcha_atras.sql`, apartado B1, después de B2 |
+| B2 | Reserva de productos activos | **HECHO** 15:19 UTC, `20270101151914` | `900_marcha_atras.sql`, apartado B2 |
+| B3 | `acciones-usuario` v17 | **HECHO** 15:20 UTC, commit `eaafc49` | Commit `a9b280430fb1808bbbcbd0c0332c8e5480604ff3` (v16) |
+| B4 | `retador-tienda` v25 | **HECHO** 15:21 UTC, commit `eaafc49` | Commit `d2484cacaee784939685582cbcf2b13354b71dd3` (v24) |
+| B5 | `monitor-proveedor` v7 | **HECHO** 15:21 UTC, commit `eaafc49` | Commit `d2484cacaee784939685582cbcf2b13354b71dd3` (v6) |
 
 **C. NO seguros todavía (necesitan algo más que un permiso)**
 
@@ -122,7 +128,8 @@ tiene marcha atrás.
 3. Desplegar un `index.ts` de una línea que importa el paquete desde ese commit.
 
 **Marcha atrás:** volver a desplegar el `index.ts` del commit anterior (versiones en el `CLAUDE.md` de `main`). `900_marcha_atras.sql`
-deja la base como hoy (001, 002, 003 y 005), probado en local.
+deshace los planes (005 y 002), probado en local; la medición va aparte, en `901`. Ojo: con cuentas en `2027-01` no se ejecuta sin decidir
+antes a qué plan vuelven.
 
 ## 5. Reglas que siguen vigentes
 
@@ -138,4 +145,4 @@ deja la base como hoy (001, 002, 003 y 005), probado en local.
 
 1. ¿Shopee es otro proveedor o se refería a CJ? En DP no hay nada de Shopee.
 2. Capturas de las consolas de CJ y de AliExpress (sin claves).
-3. Qué actos pendientes del apartado 4 (A5 y B1 a B5) autoriza, uno por uno.
+3. Qué actos pendientes del apartado 4 (A5 y el grupo C) autoriza, uno por uno.

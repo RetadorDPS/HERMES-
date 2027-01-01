@@ -1,4 +1,4 @@
--- PROPUESTA (NO APLICADA). Planes 2027, paso 2 de 2: oferta VERSIONADA de límites, sin tocar los derechos de nadie.
+-- APLICADA el 01/01/2027 (DP4, oferta dormida). Planes 2027, paso 2 de 2: oferta VERSIONADA de límites, sin tocar los derechos de nadie.
 --
 -- Idea: cada cuenta tiene una versión de oferta (`User.planVersion`). Todas empiezan en 'legado' y siguen EXACTAMENTE con los límites de
 -- hoy (`PlanLimite` y `PlanCapacidad`). La oferta 2027 vive en tablas nuevas (`PlanOferta`, `PlanOfertaCapacidad`) con la versión

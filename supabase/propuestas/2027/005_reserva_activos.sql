@@ -1,4 +1,4 @@
--- PROPUESTA (NO APLICADA). Requiere 002. Tope de productos activos de la oferta 2027 SIN carreras (revisión de ChatGPT, P1).
+-- APLICADA el 01/01/2027 (DP4, oferta dormida). Requiere 002. Tope de productos activos de la oferta 2027 SIN carreras (revisión de ChatGPT, P1).
 -- Antes: se contaba y luego se publicaba; dos publicaciones a la vez podían pasarse del tope. Ahora se RESERVA la plaza dentro de un
 -- bloqueo por cuenta antes de llamar a Retador y se libera al terminar (bien o mal). Las cuentas «legado» y «sin límite» no tienen tope.
 -- Una plaza reservada que nadie libera caduca a los 10 minutos (publicar tarda segundos).
