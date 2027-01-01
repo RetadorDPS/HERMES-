@@ -14,7 +14,7 @@ const leer = (r: string) => readFileSync(new URL(r, import.meta.url), 'utf8');
 const contrato = JSON.parse(leer('../../docs/contratos/plan-conjunto-2027.json'));
 
 for (const c of contrato.casos) {
-  test(`plan conjunto · ${c.nombre}`, () => assert.deepEqual(decidirPlanConjunto(c.actual, c.vendedor), c.resultado));
+  test(`plan conjunto · ${c.nombre}`, () => assert.deepEqual(decidirPlanConjunto(c.actual, c.vendedor, c.oferta_abierta_en_dropshippilot === true), c.resultado));
 }
 
 test('desvincular la tienda devuelve al plan gratuito solo lo que venía de Retador', () => {

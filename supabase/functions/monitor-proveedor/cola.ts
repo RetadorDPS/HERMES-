@@ -80,17 +80,18 @@ export function aplicarTopeVigilados<P extends ProductoVigilado>(
 ): { dentro: P[]; fueraPorCuenta: Record<string, number> } {
   const porCuenta = new Map<string, P[]>();
   for (const p of productos) porCuenta.set(p.userId, [...(porCuenta.get(p.userId) ?? []), p]);
-  const dentro: P[] = [];
+  const dentro = new Set<P>();
   const fueraPorCuenta: Record<string, number> = {};
   for (const [cuenta, lista] of porCuenta) {
     const tope = topeDe(cuenta);
-    if (tope === null) { dentro.push(...lista); continue; }
+    if (tope === null) { for (const p of lista) dentro.add(p); continue; }
     const ordenados = [...lista].sort((a, b) => ORDEN_NIVEL[nivelDe(a)] - ORDEN_NIVEL[nivelDe(b)] || String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')));
     let usados = 0;
     for (const p of ordenados) {
-      if (nivelDe(p) === 'urgente' || usados < tope) { dentro.push(p); if (nivelDe(p) !== 'urgente') usados++; }
+      if (nivelDe(p) === 'urgente' || usados < tope) { dentro.add(p); if (nivelDe(p) !== 'urgente') usados++; }
       else fueraPorCuenta[cuenta] = (fueraPorCuenta[cuenta] ?? 0) + 1;
     }
   }
-  return { dentro, fueraPorCuenta };
+  // En el mismo orden en que llegaron (no agrupados por cuenta): con plazos iguales, el orden de revisión no cambia
+  return { dentro: productos.filter((p) => dentro.has(p)), fueraPorCuenta };
 }

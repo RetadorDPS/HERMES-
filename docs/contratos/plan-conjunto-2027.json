@@ -11,10 +11,11 @@
     }
   },
   "orden_de_activacion": [
-    "1. DropshipPilot aplica 001 y 002 y despliega retador-tienda con decidirPlanConjunto",
-    "2. Retador publica sus cuatro planes y su comisión en dropship-config, con oferta_version 2027-01, para UNA cuenta de prueba",
-    "3. Se comprueban plan, límites y una sola factura",
-    "4. Se abre al resto con permiso de Daniel"
+    "1. DropshipPilot preparado: 001, 002 y 005 aplicadas; acciones-usuario y retador-tienda compatibles desplegadas; llave apagada",
+    "2. Con permiso de Daniel, DropshipPilot abre la llave en modo prueba para UNA cuenta (tabla PlanOfertaActivacion)",
+    "3. Con permiso de Daniel, Retador anuncia oferta_version 2027-01 solo a esa cuenta",
+    "4. Se comprueban plan, límites, comisión, plantillas y UNA sola factura",
+    "5. Con otro permiso, se abre al resto en las dos partes"
   ],
   "comision": {
     "quien_manda": "Retador. DropshipPilot usa siempre tarifas.comision_pct_ganancia de dropship-config; nunca el número de la propuesta",
@@ -40,13 +41,14 @@
     { "nombre": "hoy: sin cambios no escribe", "actual": { "plan": "PRO", "planOrigen": "RETADOR" }, "vendedor": { "plan": "premium", "plan_conjunto": true }, "resultado": { "accion": "nada", "motivo": "sin_cambios" } },
     { "nombre": "hoy: sin plan conjunto y plan propio no toca nada", "actual": { "plan": "STARTER", "planOrigen": "PROPIO" }, "vendedor": { "plan": "premium", "plan_conjunto": false }, "resultado": { "accion": "nada", "motivo": "sin_cambios" } },
     { "nombre": "deja de ser conjunto: vuelve a gratis", "actual": { "plan": "PRO", "planOrigen": "RETADOR" }, "vendedor": { "plan": "premium", "plan_conjunto": false }, "resultado": { "accion": "volver_a_gratis" } },
-    { "nombre": "2027: starter", "actual": { "plan": "TRIAL", "planOrigen": "PROPIO" }, "vendedor": { "plan": "starter", "plan_conjunto": true, "oferta_version": "2027-01" }, "resultado": { "accion": "aplicar", "plan": "STARTER", "version": "2027-01" } },
-    { "nombre": "2027: pro es PRO", "actual": { "plan": "STARTER", "planOrigen": "RETADOR" }, "vendedor": { "plan": "pro", "plan_conjunto": true, "oferta_version": "2027-01" }, "resultado": { "accion": "aplicar", "plan": "PRO", "version": "2027-01" } },
-    { "nombre": "2027: premium es PREMIUM", "actual": { "plan": "PRO", "planOrigen": "RETADOR" }, "vendedor": { "plan": "premium", "plan_conjunto": true, "oferta_version": "2027-01" }, "resultado": { "accion": "aplicar", "plan": "PREMIUM", "version": "2027-01" } },
+    { "nombre": "2027: starter", "oferta_abierta_en_dropshippilot": true, "actual": { "plan": "TRIAL", "planOrigen": "PROPIO" }, "vendedor": { "plan": "starter", "plan_conjunto": true, "oferta_version": "2027-01" }, "resultado": { "accion": "aplicar", "plan": "STARTER", "version": "2027-01" } },
+    { "nombre": "2027: pro es PRO", "oferta_abierta_en_dropshippilot": true, "actual": { "plan": "STARTER", "planOrigen": "RETADOR" }, "vendedor": { "plan": "pro", "plan_conjunto": true, "oferta_version": "2027-01" }, "resultado": { "accion": "aplicar", "plan": "PRO", "version": "2027-01" } },
+    { "nombre": "2027: premium es PREMIUM", "oferta_abierta_en_dropshippilot": true, "actual": { "plan": "PRO", "planOrigen": "RETADOR" }, "vendedor": { "plan": "premium", "plan_conjunto": true, "oferta_version": "2027-01" }, "resultado": { "accion": "aplicar", "plan": "PREMIUM", "version": "2027-01" } },
+    { "nombre": "2027 anunciada con la llave de DropshipPilot apagada: no cambia a nadie", "actual": { "plan": "PRO", "planOrigen": "RETADOR" }, "vendedor": { "plan": "premium", "plan_conjunto": true, "oferta_version": "2027-01" }, "resultado": { "accion": "nada", "motivo": "oferta_apagada" } },
     { "nombre": "nombre nuevo SIN versión: no baja a nadie", "actual": { "plan": "PRO", "planOrigen": "RETADOR" }, "vendedor": { "plan": "starter", "plan_conjunto": true }, "resultado": { "accion": "nada", "motivo": "nombre_desconocido" } },
     { "nombre": "versión desconocida: no toca nada", "actual": { "plan": "PRO", "planOrigen": "RETADOR" }, "vendedor": { "plan": "pro", "plan_conjunto": true, "oferta_version": "2028-01" }, "resultado": { "accion": "nada", "motivo": "version_desconocida" } },
     { "nombre": "cuenta en 2027 y aviso sin versión: se queda como está", "actual": { "plan": "PRO", "planOrigen": "RETADOR", "planVersion": "2027-01" }, "vendedor": { "plan": "pro", "plan_conjunto": true }, "resultado": { "accion": "nada", "motivo": "version_anterior" } },
-    { "nombre": "plan propio de pago: no se cambia", "actual": { "plan": "STARTER", "planOrigen": "PROPIO" }, "vendedor": { "plan": "premium", "plan_conjunto": true, "oferta_version": "2027-01" }, "resultado": { "accion": "nada", "motivo": "plan_propio" } },
-    { "nombre": "A medida: nunca se convierte", "actual": { "plan": "ENTERPRISE", "planOrigen": "RETADOR" }, "vendedor": { "plan": "premium", "plan_conjunto": true, "oferta_version": "2027-01" }, "resultado": { "accion": "nada", "motivo": "plan_propio" } }
+    { "nombre": "plan propio de pago: no se cambia", "oferta_abierta_en_dropshippilot": true, "actual": { "plan": "STARTER", "planOrigen": "PROPIO" }, "vendedor": { "plan": "premium", "plan_conjunto": true, "oferta_version": "2027-01" }, "resultado": { "accion": "nada", "motivo": "plan_propio" } },
+    { "nombre": "A medida: nunca se convierte", "oferta_abierta_en_dropshippilot": true, "actual": { "plan": "ENTERPRISE", "planOrigen": "RETADOR" }, "vendedor": { "plan": "premium", "plan_conjunto": true, "oferta_version": "2027-01" }, "resultado": { "accion": "nada", "motivo": "plan_propio" } }
   ]
 }

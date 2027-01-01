@@ -37,24 +37,28 @@ export function sePuedeAplicar(actual: { plan?: string | null; planOrigen?: stri
 export type DecisionPlan =
   | { accion: 'aplicar'; plan: PlanConjunto['plan']; version: VersionOferta }
   | { accion: 'volver_a_gratis' }
-  | { accion: 'nada'; motivo: 'sin_cambios' | 'plan_propio' | 'nombre_desconocido' | 'version_desconocida' | 'version_anterior' };
+  | { accion: 'nada'; motivo: 'sin_cambios' | 'plan_propio' | 'nombre_desconocido' | 'version_desconocida' | 'version_anterior' | 'oferta_apagada' };
 
 /**
  * Qué hacer con la cuenta cuando Retador manda su configuración. Casos compartidos con Retador: `docs/contratos/plan-conjunto-2027.json`.
  *  · Solo se vuelve al plan gratuito cuando Retador dice que YA NO hay plan conjunto (o se desvincula la tienda).
  *  · Con plan conjunto pero un nombre o una versión que no se conocen, NO se toca nada: un anuncio adelantado o mal escrito no puede
  *    dejar a un cliente de pago en el plan gratuito. (Hasta el 01/01/2027 sí lo hacía.)
+ *  · La oferta 2027 necesita DOS llaves: que Retador la anuncie y que DropshipPilot la tenga abierta para esa cuenta (`ofertaAbierta`,
+ *    tabla `PlanOfertaActivacion`, apagada). Un anuncio solo no cambia a nadie.
  *  · Una cuenta que ya está en la oferta 2027 no se vuelve a leer con el mapa antiguo («pro» daría STARTER): se queda como está.
  */
 export function decidirPlanConjunto(
   actual: { plan?: string | null; planOrigen?: string | null; planVersion?: string | null },
   vendedor: { plan?: unknown; plan_conjunto?: unknown; oferta_version?: unknown } | null | undefined,
+  ofertaAbierta = false,
 ): DecisionPlan {
   if (!vendedor || vendedor.plan_conjunto !== true) return actual.planOrigen === 'RETADOR' ? { accion: 'volver_a_gratis' } : { accion: 'nada', motivo: 'sin_cambios' };
   const anunciada = vendedor.oferta_version;
   if (anunciada !== undefined && anunciada !== null && anunciada !== '2027-01' && anunciada !== 'legado') return { accion: 'nada', motivo: 'version_desconocida' };
   const nuevo = planDesdeRetador(vendedor);
   if (!nuevo) return { accion: 'nada', motivo: 'nombre_desconocido' };
+  if (nuevo.version !== 'legado' && !ofertaAbierta) return { accion: 'nada', motivo: 'oferta_apagada' };
   if (!sePuedeAplicar(actual)) return { accion: 'nada', motivo: 'plan_propio' };
   const version = actual.planVersion ?? 'legado';
   if (version !== 'legado' && nuevo.version === 'legado') return { accion: 'nada', motivo: 'version_anterior' };

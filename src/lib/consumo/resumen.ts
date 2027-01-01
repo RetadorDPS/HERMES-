@@ -34,7 +34,8 @@ const NOMBRES: Record<string, { nombre: string; ayuda: string; orden: number }> 
 
 export function filasConsumo(limites: Record<string, LimiteUso> | null | undefined): FilaConsumo[] {
   return Object.entries(limites ?? {})
-    .filter(([tipo, l]) => NOMBRES[tipo] && typeof l?.limiteVentana === 'number')
+    // Con páginas, BUSQUEDA es solo una copia para apps antiguas: no se enseña dos veces
+    .filter(([tipo, l]) => NOMBRES[tipo] && typeof l?.limiteVentana === 'number' && !(tipo === 'BUSQUEDA' && limites?.PAGINA))
     .map(([tipo, l]) => {
       const pct = l.limiteVentana > 0 ? Math.min(100, Math.round((l.usadoVentana / l.limiteVentana) * 100)) : 100;
       const agotado = l.usadoVentana >= l.limiteVentana || l.usadoDia >= l.limiteDia;

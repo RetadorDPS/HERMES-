@@ -3,8 +3,15 @@
 do $$ begin create role authenticated; exception when others then null; end $$;
 do $$ begin create role anon; exception when others then null; end $$;
 do $$ begin create role service_role; exception when others then null; end $$;
+-- Igual que en producción: lo nuevo nace con todos los permisos abiertos, así que cada migración tiene que cerrarlos
+alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
+create type public."ProductStatus" as enum ('DRAFT', 'ACTIVE', 'PAUSED', 'OUT_OF_STOCK', 'ERROR', 'ARCHIVED');
 create type public."PlanTier" as enum ('TRIAL', 'STARTER', 'PRO', 'ENTERPRISE');
 create table public."User" (id text primary key, plan "PlanTier" not null default 'TRIAL', "planElegidoEn" timestamp, "planOrigen" text check ("planOrigen" in ('PROPIO', 'RETADOR')));
+-- Permisos reales de `User`: columna a columna (la app no puede cambiar su plan)
+revoke all on public."User" from anon, authenticated;
+grant select (id, plan, "planOrigen", "planElegidoEn") on public."User" to authenticated;
 create table public."PlanLimite" (
   plan "PlanTier" not null, tipo text not null check (tipo in ('FICHA', 'COTIZACION_ENVIO', 'BUSQUEDA', 'IMPORTACION')),
   ventana text not null check (ventana in ('MES', 'TOTAL')), "limiteVentana" integer not null check ("limiteVentana" >= 0), "limiteDia" integer not null check ("limiteDia" >= 0),
@@ -15,7 +22,7 @@ create table public."UsoCuota" (
   tipo text not null constraint "UsoCuota_tipo_check" check (tipo in ('FICHA', 'COTIZACION_ENVIO', 'BUSQUEDA', 'IMPORTACION')),
   clave text not null, usado integer not null default 0 check (usado >= 0), "actualizadoEn" timestamp not null default now(),
   primary key ("userId", tipo, clave));
-create table public."Product" (id text primary key default gen_random_uuid()::text, "userId" text not null references public."User"(id), "storeProductId" text, status text not null default 'ACTIVE', "isMonitored" boolean not null default true);
+create table public."Product" (id text primary key default gen_random_uuid()::text, "userId" text not null references public."User"(id), "storeProductId" text, status "ProductStatus" not null default 'ACTIVE', "isMonitored" boolean not null default true);
 create table public."UsuarioSinLimite" ("userId" text primary key references public."User"(id) on delete cascade, nota text);
 -- Valores reales de PlanLimite y PlanCapacidad (01/01/2027)
 insert into public."PlanLimite" values

@@ -84,7 +84,7 @@ async function capacidadDe(plan: string, sinLimite: boolean, uid?: string): Prom
 async function consumirPagina(uid: string, pagina: number): Promise<{ error: boolean; datos: any; tipo: string | null }> {
   const r = await servicio.rpc("consumir_pagina", { p_user: uid, p_pagina: pagina });
   if (!r.error) return { error: false, datos: r.data, tipo: (r.data as any)?.tipo ?? null };
-  const noExiste = /consumir_pagina|PGRST202|42883|could not find/i.test(`${r.error.code ?? ""} ${r.error.message ?? ""}`);
+  const noExiste = r.error.code === "PGRST202" || r.error.code === "42883"; // solo «la función no existe»; cualquier otro error no deja pasar
   if (!noExiste) return { error: true, datos: null, tipo: null };
   if (pagina !== 1) return { error: false, datos: { permitido: true, sinGasto: true }, tipo: null };
   const c = await servicio.rpc("consumir_cuota", { p_user: uid, p_tipo: "BUSQUEDA", p_cantidad: 1 });
@@ -195,6 +195,8 @@ Deno.serve(async (req) => {
       const usadoDia = (usos ?? []).find((u: any) => u.tipo === l.tipo && u.clave === dia)?.usado ?? 0;
       detalle[l.tipo as string] = { ventana: l.ventana, limiteVentana: l.limiteVentana, usadoVentana, limiteDia: l.limiteDia, usadoDia, restanteVentana: Math.max(0, l.limiteVentana - usadoVentana), restanteDia: Math.max(0, l.limiteDia - usadoDia) };
     }
+    // Las apps ya instaladas (v98 o anterior) y el asistente leen BUSQUEDA: en la oferta 2027 ven ahí las páginas que quedan
+    if (detalle.PAGINA && !detalle.BUSQUEDA) detalle.BUSQUEDA = detalle.PAGINA;
     return responder({ ok: true, plan: cap.plan ?? yo.plan, version: cap.version ?? "legado", ilimitado: sinLimite, limites: detalle, capacidad: cap });
   }
 
@@ -378,18 +380,21 @@ Deno.serve(async (req) => {
     const turno = await servicio.rpc("tomar_turno_proveedor", { p_proveedor: proveedor, p_segundos: 60 });
     if (turno.error || turno.data !== true) return responder({ ok: false, codigo: "ocupado", error: "Hay otra consulta a AliExpress en curso. Espera unos segundos y vuelve a intentarlo (no se ha gastado nada de tu cupo)." });
     let gastado = false;
+    let tipoGastado = "BUSQUEDA";
     try {
       if (!sinLimite) {
-        const c = await servicio.rpc("consumir_cuota", { p_user: uid, p_tipo: "BUSQUEDA", p_cantidad: 1 });
+        // Una foto cuenta como la primera página de una búsqueda: 1 BUSQUEDA hoy, 1 PAGINA en la oferta 2027
+        const c = await consumirPagina(uid, 1);
         if (c.error) return responder({ ok: false, codigo: "cuota", error: "No se pudo comprobar tu límite. Inténtalo de nuevo en un momento." });
-        if (!(c.data as any)?.permitido) return responder({ ok: false, codigo: "cuota", error: mensajeDeCuota("BUSQUEDA", c.data), cuota: c.data });
+        if (!c.datos?.permitido) return responder({ ok: false, codigo: "cuota", error: mensajeDeCuota(c.tipo ?? "BUSQUEDA", c.datos), cuota: c.datos });
         gastado = true;
+        tipoGastado = c.tipo ?? "BUSQUEDA";
       }
       const r: any = await llamarProveedorCon(origenLlamada, proveedor, { accion: "buscar_foto", imagen });
       const llamadasReales = Number(r?.llamadasAAliExpress ?? 0);
       if (llamadasReales > 0) await servicio.rpc("sumar_llamadas_proveedor", { p_proveedor: proveedor, p_llamadas: llamadasReales, p_rechazos: r?.ok ? 0 : 1 });
       if (!r?.ok) {
-        if (gastado) await servicio.rpc("devolver_cuota", { p_user: uid, p_tipo: "BUSQUEDA", p_cantidad: 1 });
+        if (gastado) await servicio.rpc("devolver_cuota", { p_user: uid, p_tipo: tipoGastado, p_cantidad: 1 });
         gastado = false;
         return responder({ ...respuestaPublica(r, esAdmin), ok: false, codigo: "proveedor", devuelto: true });
       }
@@ -399,7 +404,7 @@ Deno.serve(async (req) => {
       await servicio.from("BusquedaProveedor").upsert({ proveedor, clave, respuesta: guardar, creadoEn: new Date().toISOString() }, { onConflict: "proveedor,clave" });
       return await publica(guardar, { gastado: gastado ? 1 : 0, desdeCache: false });
     } catch (e) {
-      if (gastado) await servicio.rpc("devolver_cuota", { p_user: uid, p_tipo: "BUSQUEDA", p_cantidad: 1 });
+      if (gastado) await servicio.rpc("devolver_cuota", { p_user: uid, p_tipo: tipoGastado, p_cantidad: 1 });
       console.error("acciones-usuario", accion, (e as Error)?.message);
       return responder({ ok: false, codigo: "error_interno", error: "AliExpress no respondió a tiempo. No se ha gastado nada de tu cupo; inténtalo de nuevo más tarde." });
     } finally {

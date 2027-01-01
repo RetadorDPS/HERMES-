@@ -12,7 +12,8 @@
 -- Los topes por día son una propuesta de este archivo (para repartir el mes y frenar abusos), no salen del documento de precios.
 
 -- 1) Versión de la oferta en cada cuenta (todas 'legado')
-alter table public."User" add column if not exists "planVersion" text not null default 'legado';
+alter table public."User" add column if not exists "planVersion" text not null default 'legado'
+  constraint "User_planVersion_check" check ("planVersion" in ('legado', '2027-01'));
 -- `User` tiene permisos por columna: la columna nueva necesita el suyo para que la app la pueda leer (regla del CLAUDE.md)
 grant select ("planVersion") on public."User" to authenticated;
 
@@ -42,12 +43,14 @@ create table if not exists public."PlanOfertaCapacidad" (
 );
 alter table public."PlanOferta" enable row level security;
 alter table public."PlanOfertaCapacidad" enable row level security;
--- Lectura pública (son condiciones comerciales, como PlanCapacidad); nadie escribe desde la app
+-- En esta base las tablas nuevas nacen con TODOS los permisos para anon y authenticated (también TRUNCATE, que no mira las políticas):
+-- primero se quitan y luego se da solo lectura a quien tiene sesión. Nadie escribe desde la app.
+revoke all on public."PlanOferta", public."PlanOfertaCapacidad" from anon, authenticated;
 drop policy if exists "oferta_lectura" on public."PlanOferta";
-create policy "oferta_lectura" on public."PlanOferta" for select using (true);
+create policy "oferta_lectura" on public."PlanOferta" for select to authenticated using (true);
 drop policy if exists "oferta_cap_lectura" on public."PlanOfertaCapacidad";
-create policy "oferta_cap_lectura" on public."PlanOfertaCapacidad" for select using (true);
-grant select on public."PlanOferta", public."PlanOfertaCapacidad" to anon, authenticated;
+create policy "oferta_cap_lectura" on public."PlanOfertaCapacidad" for select to authenticated using (true);
+grant select on public."PlanOferta", public."PlanOfertaCapacidad" to authenticated;
 
 insert into public."PlanOferta" (version, plan, tipo, ventana, "limiteVentana", "limiteDia") values
   ('2027-01', 'GRATIS',  'PAGINA',           'MES',  15,   5),
@@ -80,6 +83,26 @@ insert into public."PlanOfertaCapacidad" (version, plan, "productosPorTanda", "p
   ('2027-01', 'PREMIUM',    20, 4, 100, 100),
   ('2027-01', 'ENTERPRISE', 20, 15, null, null)
 on conflict (version, plan) do update set "productosPorTanda" = excluded."productosPorTanda", "paginasPorBusqueda" = excluded."paginasPorBusqueda", activos = excluded.activos, vigilados = excluded.vigilados;
+
+-- 2 bis) LLAVE de la oferta en DropshipPilot, APAGADA. Aunque Retador anuncie una versión nueva, aquí no se aplica a nadie mientras esté
+-- apagada: hacen falta las dos partes. «prueba» = solo las cuentas de la lista; «activa» = todas. Cambiarla necesita permiso de Daniel.
+create table if not exists public."PlanOfertaActivacion" (
+  version          text primary key,
+  estado           text not null default 'apagada' check (estado in ('apagada', 'prueba', 'activa')),
+  "cuentasPrueba"  text[] not null default '{}',
+  "actualizadoEn"  timestamptz not null default now()
+);
+alter table public."PlanOfertaActivacion" enable row level security;
+revoke all on public."PlanOfertaActivacion" from anon, authenticated;
+insert into public."PlanOfertaActivacion" (version, estado) values ('2027-01', 'apagada') on conflict (version) do nothing;
+
+create or replace function public.oferta_abierta(p_user text, p_version text)
+returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce((select a.estado = 'activa' or (a.estado = 'prueba' and p_user = any (a."cuentasPrueba"))
+                     from public."PlanOfertaActivacion" a where a.version = p_version), false);
+$$;
+revoke all on function public.oferta_abierta(text, text) from public, anon, authenticated;
+grant execute on function public.oferta_abierta(text, text) to service_role;
 
 -- 3) Plan efectivo de una cuenta en su versión (TRIAL se lee como GRATIS en la oferta nueva)
 create or replace function public.plan_efectivo(p_user text)

@@ -27,7 +27,7 @@ begin
     return jsonb_build_object('permitido', true, 'repetida', true, 'tope', v_tope);
   end if;
   select count(*) into v_activos from public."Product"
-   where "userId" = p_user and "storeProductId" is not null and status in ('ACTIVE', 'PAUSED', 'OUT_OF_STOCK', 'DRAFT');
+   where "userId" = p_user and "storeProductId" is not null and status <> 'ARCHIVED';
   select count(*) into v_reservas from public."ReservaActivo" where "userId" = p_user;
   if v_activos + v_reservas >= v_tope then
     return jsonb_build_object('permitido', false, 'motivo', 'tope', 'tope', v_tope, 'activos', v_activos, 'enCurso', v_reservas);

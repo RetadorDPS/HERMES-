@@ -181,3 +181,33 @@ test('P1: devolver_cuota de hoy también devuelve PAGINA (oferta 2027) en el mes
   await db.exec(`select devolver_cuota('starter','PAGINA',5)`);
   assert.ok((await db.query<any>(`select usado from "UsoCuota" where "userId"='starter' and tipo='PAGINA'`)).rows.every((f: any) => f.usado === 0), 'nunca baja de 0');
 });
+
+test('DP4: lo nuevo nace cerrado — la app solo lee límites; ni escribe, ni vacía tablas, ni llama a funciones internas', async () => {
+  const db = await base();
+  await db.exec(M1); await db.exec(M2); await db.exec(M5);
+  const tablas = ['PlanOferta', 'PlanOfertaCapacidad', 'PlanOfertaActivacion', 'ReservaActivo'];
+  for (const t of tablas) for (const rol of ['anon', 'authenticated']) for (const p of ['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) {
+    assert.equal((await uno(db, `select has_table_privilege($1, $2, $3) r`, [rol, `public."${t}"`, p])).r, false, `${rol} ${p} ${t}`);
+  }
+  const lee = async (rol: string, t: string) => (await uno(db, `select has_table_privilege($1, $2, 'SELECT') r`, [rol, `public."${t}"`])).r;
+  assert.deepEqual(await Promise.all(tablas.map((t) => lee('authenticated', t))), [true, true, false, false]);
+  assert.deepEqual(await Promise.all(tablas.map((t) => lee('anon', t))), [false, false, false, false]);
+  const fns = ['plan_efectivo(text)', 'consumir_cuota(text,text,integer)', 'consumir_pagina(text,integer)', 'capacidad_de_usuario(text)', 'oferta_abierta(text,text)', 'reservar_plaza_activo(text,text)', 'liberar_plaza_activo(text,text)'];
+  for (const f of fns) for (const rol of ['anon', 'authenticated']) assert.equal((await uno(db, `select has_function_privilege($1, $2, 'EXECUTE') r`, [rol, `public.${f}`])).r, false, `${rol} ${f}`);
+  for (const f of fns) assert.equal((await uno(db, `select has_function_privilege('service_role', $1, 'EXECUTE') r`, [`public.${f}`])).r, true);
+  // La versión del plan: la app la lee, no la cambia; y solo admite valores conocidos
+  assert.equal((await uno(db, `select has_column_privilege('authenticated','public."User"','planVersion','UPDATE') r`)).r, false);
+  await assert.rejects(db.exec(`update "User" set "planVersion" = '2028-01' where id = 'prueba'`), /User_planVersion_check/);
+});
+
+test('DP4: la llave de la oferta está apagada; en prueba abre solo a las cuentas de la lista', async () => {
+  const db = await base();
+  await db.exec(M1); await db.exec(M2);
+  const abierta = async (u: string, v = '2027-01') => (await uno(db, `select oferta_abierta($1, $2) r`, [u, v])).r;
+  assert.deepEqual([await abierta('prueba'), await abierta('pro'), await abierta('prueba', '2028-01')], [false, false, false]);
+  await db.exec(`update "PlanOfertaActivacion" set estado = 'prueba', "cuentasPrueba" = '{pro}'`);
+  assert.deepEqual([await abierta('prueba'), await abierta('pro')], [false, true]);
+  // Aplicar otra vez la migración no la cambia ni la abre
+  await db.exec(M2);
+  assert.equal(await abierta('prueba'), false);
+});

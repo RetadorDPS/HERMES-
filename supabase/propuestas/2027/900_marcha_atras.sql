@@ -1,4 +1,12 @@
--- Marcha atrás de 002 (deja todo como hoy). Comprobar antes que ninguna cuenta está en otra versión que 'legado':
+-- Marcha atrás de los planes 2027, por actos y en este orden: primero B2 (005) y después B1 (002).
+-- Las funciones desplegadas siguen funcionando sin estas piezas: vuelven solas a los límites de hoy. La medición (003) NO se toca aquí.
+
+-- ═══ B2 · Reserva de productos activos (005)
+drop function if exists public.reservar_plaza_activo(text, text);
+drop function if exists public.liberar_plaza_activo(text, text);
+drop table if exists public."ReservaActivo";
+
+-- ═══ B1 · Marcha atrás de 002 (deja todo como hoy). Comprobar antes que ninguna cuenta está en otra versión que 'legado':
 --   select "planVersion", count(*) from public."User" group by 1;
 -- Si hay cuentas en '2027-01', NO ejecutar sin decidir antes a qué plan vuelven (derechos adquiridos).
 begin;
@@ -35,6 +43,8 @@ grant execute on function public.consumir_cuota(text, text, integer) to service_
 drop function if exists public.consumir_pagina(text, integer);
 drop function if exists public.capacidad_de_usuario(text);
 drop function if exists public.plan_efectivo(text);
+drop function if exists public.oferta_abierta(text, text);
+drop table if exists public."PlanOfertaActivacion";
 drop table if exists public."PlanOfertaCapacidad";
 drop table if exists public."PlanOferta";
 alter table public."User" drop column if exists "planVersion";
@@ -44,12 +54,3 @@ alter table public."UsoCuota" add constraint "UsoCuota_tipo_check" check (tipo i
 commit;
 -- Los valores GRATIS y PREMIUM del tipo PlanTier se quedan sin usar (no se pueden quitar sin rehacer el tipo).
 
--- Registro de llamadas físicas (003): se quita sin tocar nada más (las funciones desplegadas siguen funcionando: su volcado falla en silencio)
-drop function if exists public.registrar_llamadas_proveedor(jsonb, jsonb);
-drop table if exists public."LlamadaProveedorDia";
-drop table if exists public."CuentaProveedorEstado";
-
--- Reserva de productos activos (005)
-drop function if exists public.reservar_plaza_activo(text, text);
-drop function if exists public.liberar_plaza_activo(text, text);
-drop table if exists public."ReservaActivo";

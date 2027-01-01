@@ -40,24 +40,24 @@ function trozos(lista, tamano = 300) {
 function aplicarTopeVigilados(productos, topeDe, nivelDe) {
   const porCuenta = /* @__PURE__ */ new Map();
   for (const p of productos) porCuenta.set(p.userId, [...porCuenta.get(p.userId) ?? [], p]);
-  const dentro = [];
+  const dentro = /* @__PURE__ */ new Set();
   const fueraPorCuenta = {};
   for (const [cuenta, lista] of porCuenta) {
     const tope = topeDe(cuenta);
     if (tope === null) {
-      dentro.push(...lista);
+      for (const p of lista) dentro.add(p);
       continue;
     }
     const ordenados = [...lista].sort((a, b) => ORDEN_NIVEL[nivelDe(a)] - ORDEN_NIVEL[nivelDe(b)] || String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")));
     let usados = 0;
     for (const p of ordenados) {
       if (nivelDe(p) === "urgente" || usados < tope) {
-        dentro.push(p);
+        dentro.add(p);
         if (nivelDe(p) !== "urgente") usados++;
       } else fueraPorCuenta[cuenta] = (fueraPorCuenta[cuenta] ?? 0) + 1;
     }
   }
-  return { dentro, fueraPorCuenta };
+  return { dentro: productos.filter((p) => dentro.has(p)), fueraPorCuenta };
 }
 
 // supabase/functions/_compartido/cambios.ts

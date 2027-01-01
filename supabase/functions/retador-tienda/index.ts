@@ -110,7 +110,10 @@ async function aplicarPlanConjunto(uid: string, vendedor: any, simulada: boolean
   if (r.error) r = await leer("plan,planOrigen,planElegidoEn");
   const u = r.data;
   if (!u) return;
-  const d = decidirPlanConjunto(u, vendedor);
+  // La oferta nueva necesita las dos llaves: el anuncio de Retador y la de DropshipPilot, hoy apagada. Sin respuesta clara = cerrada
+  let abierta = false;
+  if (vendedor?.oferta_version === "2027-01") abierta = (await servicio.rpc("oferta_abierta", { p_user: uid, p_version: "2027-01" })).data === true;
+  const d = decidirPlanConjunto(u, vendedor, abierta);
   if (d.accion === "nada") {
     if (d.motivo !== "sin_cambios" && d.motivo !== "plan_propio") console.warn("plan_conjunto: se deja como está", d.motivo);
     return;
@@ -168,24 +171,6 @@ async function renovarSiHaceFalta(tienda: any, token: string): Promise<{ tienda:
 }
 
 /** Llama a Retador con la clave de la tienda (la renueva sola si está por caducar); si ya no sirve, la cuenta pasa a «no vinculada». */
-/**
- * Caché de la configuración de Retador (`dropship-config`) en la memoria de la función, 5 minutos por tienda (D3 2027).
- * En el registro de Retador `config` se pidió 2.181 veces: casi siempre para lo mismo (tarifas, límites y capacidades no cambian
- * de un minuto a otro). Cuando cambian, Retador manda el aviso `tarifas_cambiadas`, que pide la acción `config` y esta SIEMPRE va
- * a Retador (fresca) y renueva la caché. Lo que mueve dinero (publicar, actualizar precios y el precio automático a mano) pide
- * SIEMPRE la configuración fresca: la caché solo se usa para preparar y para la sincronización, y Retador vuelve a comprobar
- * precios y mínimos en su lado. Como mucho una instancia puede ver tarifas de hace 5 minutos al PREPARAR (nunca al publicar).
- */
-const CACHE_CONFIG_MS = 5 * 60_000;
-const cacheConfig = new Map<string, { en: number; cfg: any }>();
-async function configDe(tienda: any, fresca = false) {
-  const previa = cacheConfig.get(String(tienda.id));
-  if (!fresca && previa && Date.now() - previa.en < CACHE_CONFIG_MS) return previa.cfg;
-  const cfg = await conRetador(tienda, "config");
-  cacheConfig.set(String(tienda.id), { en: Date.now(), cfg });
-  return cfg;
-}
-
 async function conRetador(tienda: any, accion: Parameters<typeof llamarRetador>[1], cuerpo: Record<string, unknown> = {}) {
   let token: string;
   try {
@@ -626,14 +611,14 @@ async function accionDesconectar(uid: string, cuerpo: any) {
 
 async function accionConfig(uid: string, cuerpo: any) {
   const tienda = await tiendaPropia(uid, cuerpo.storeId);
-  const cfg = await configDe(tienda, true);
+  const cfg = await conRetador(tienda, "config");
   const ajustes = await guardarConfig(tienda, cfg);
   return { tienda: vistaTienda({ ...tienda, settings: ajustes, status: "CONNECTED", lastError: null }) };
 }
 
 async function accionPreparar(uid: string, cuerpo: any) {
   const tienda = await tiendaPropia(uid, cuerpo.storeId);
-  const cfg = await configDe(tienda);
+  const cfg = await conRetador(tienda, "config");
   await guardarConfig(tienda, cfg);
   const tarifas = tarifasDeConfig(cfg);
   const { item, ficha, proveedor } = await leerCatalogo(cuerpo.itemId);
@@ -828,14 +813,15 @@ function preciosPaisDe(previo: any, hoyPorSku: Map<string, VariantePreparada>, t
  *  · Cualquier otro error: NO se publica (se falla cerrado) y se dice que se reintente.
  * Devuelve la función que libera la plaza (o una vacía).
  */
-const NO_EXISTE_FUNCION = /PGRST202|42883|could not find the function|does not exist/i;
+// SOLO «la función no existe» (por su código): cualquier otro fallo de la base no deja publicar
+const noExisteFuncion = (e: any) => e?.code === "PGRST202" || e?.code === "42883";
 async function reservarPlazaActivo(uid: string, clave: string): Promise<() => Promise<void>> {
   const nada = async () => {};
   const r = await servicio.rpc("reservar_plaza_activo", { p_user: uid, p_clave: clave.slice(0, 120) });
   if (r.error) {
-    if (!NO_EXISTE_FUNCION.test(`${r.error.code ?? ""} ${r.error.message ?? ""}`)) throw new ErrorApp("tope_sin_comprobar", "No se pudo comprobar cuántos productos puedes tener activos. No se ha publicado nada; inténtalo en un momento.");
+    if (!noExisteFuncion(r.error)) throw new ErrorApp("tope_sin_comprobar", "No se pudo comprobar cuántos productos puedes tener activos. No se ha publicado nada; inténtalo en un momento.");
     const c = await servicio.rpc("capacidad_de_usuario", { p_user: uid });
-    if (c.error && !NO_EXISTE_FUNCION.test(`${c.error.code ?? ""} ${c.error.message ?? ""}`)) throw new ErrorApp("tope_sin_comprobar", "No se pudo comprobar cuántos productos puedes tener activos. No se ha publicado nada; inténtalo en un momento.");
+    if (c.error && !noExisteFuncion(c.error)) throw new ErrorApp("tope_sin_comprobar", "No se pudo comprobar cuántos productos puedes tener activos. No se ha publicado nada; inténtalo en un momento.");
     if (!c.error && typeof (c.data as any)?.activos === "number") throw new ErrorApp("tope_sin_comprobar", "No se pudo comprobar cuántos productos puedes tener activos. No se ha publicado nada; inténtalo en un momento.");
     return nada; // legado: como hoy
   }
@@ -860,7 +846,7 @@ async function accionPublicar(uid: string, cuerpo: any) {
 }
 
 async function publicarConPlaza(uid: string, cuerpo: any, tienda: any) {
-  const cfg = await configDe(tienda, true);
+  const cfg = await conRetador(tienda, "config");
   await guardarConfig(tienda, cfg);
   const tarifas = tarifasDeConfig(cfg);
   if (!tarifas) throw new ErrorApp("config_incompleta", "Retador no ha enviado sus tarifas, así que no se puede calcular tu beneficio. Inténtalo más tarde.");
@@ -1057,7 +1043,7 @@ async function accionActualizar(uid: string, cuerpo: any) {
   const cambios: string[] = [];
   // La configuración de Retador se lee una sola vez, y solo si hace falta
   let cfgLeida: any = null;
-  const leerCfg = async () => (cfgLeida ??= await configDe(tienda, true));
+  const leerCfg = async () => (cfgLeida ??= await conRetador(tienda, "config"));
   // Ficha actual del proveedor (si sigue en el catálogo): con ella se comprueba el precio mínimo con el coste de HOY, no con el de cuando se publicó
   let catLeido: Awaited<ReturnType<typeof catalogoDeProducto>> | undefined;
   const leerCat = async () => (catLeido === undefined ? (catLeido = await catalogoDeProducto(p)) : catLeido);
@@ -1373,7 +1359,7 @@ async function accionSincronizar(uid: string, cuerpo: any) {
 
   const cat = await catalogoDeProducto(p);
   if (!cat) return { omitido: "sin_ficha" };
-  const cfg = await configDe(tienda);
+  const cfg = await conRetador(tienda, "config");
   const tarifas = tarifasDeConfig(cfg);
   const admiteEnvio = cfg.capacidades?.envio_resumen === true;
   const admiteResenas = cfg.capacidades?.resenas_proveedor === true;
@@ -1590,7 +1576,7 @@ async function accionPrecioAuto(uid: string, cuerpo: any) {
   }
   const cat = await catalogoDeProducto(p);
   if (!cat) throw new ErrorApp("sin_ficha", "Este producto ya no tiene ficha en el catálogo, así que no se puede calcular su precio con la regla.");
-  const cfg = await configDe(tienda, true);
+  const cfg = await conRetador(tienda, "config");
   const tarifas = tarifasDeConfig(cfg);
   if (!tarifas) throw new ErrorApp("config_incompleta", "Retador no ha enviado sus tarifas, así que no se puede calcular el precio mínimo. Inténtalo más tarde.");
   const estadoRemoto = await conRetador(tienda, "estado", { refs: [ref] });
