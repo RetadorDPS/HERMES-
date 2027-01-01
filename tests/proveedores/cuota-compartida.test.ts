@@ -28,7 +28,7 @@ test('idempotencia: la misma clave no gasta dos veces', async () => {
   assert.equal((await a.estado(CUENTA))!.reservado, 10);
 });
 
-test('cancelar y caducar liberan lo reservado; confirmar cuenta lo real', async () => {
+test('cancelar libera; caducar SIN confirmar NO libera: queda «incierta» y cuenta como gastada hasta reconciliar', async () => {
   const a = nueva();
   const r = await a.reservar(pet({ puntos: 50 }));
   assert.ok(r.ok);
@@ -37,7 +37,12 @@ test('cancelar y caducar liberan lo reservado; confirmar cuenta lo real', async 
   const r2 = await a.reservar(pet({ puntos: 50, caducaEnMs: 1000 }));
   assert.ok(r2.ok);
   reloj += 2000;
-  assert.equal((await a.estado(CUENTA))!.reservado, 0, 'caducada sin confirmar');
+  const e = (await a.estado(CUENTA))!;
+  assert.equal(e.reservado, 0);
+  assert.equal(e.inciertas, 1);
+  assert.equal(e.gastadoReal, 50, 'la incierta cuenta como gastada');
+  await a.resolverIncierta(r2.ok ? r2.reserva : '', false, 0);
+  assert.equal((await a.estado(CUENTA))!.gastadoReal, 0, 'se supo que no salió: se libera');
   const r3 = await a.reservar(pet({ puntos: 50 }));
   await a.confirmar(r3.ok ? r3.reserva : '', 40);
   assert.equal((await a.estado(CUENTA))!.gastadoReal, 40);
@@ -118,4 +123,66 @@ test('adaptador: autoridad caída → activa no llama; sin activar sigue con el 
   assert.equal((await conCuota(caida, { activa: false, peticion: pet({}), sinAutoridad: async () => true }, llamar)).ok, true);
   assert.equal((await conCuota(caida, { activa: false, peticion: pet({}), sinAutoridad: async () => false }, llamar)).ok, false);
   assert.equal(llamadas, 1);
+});
+
+/* ═══ Pruebas de la revisión de ChatGPT (P0) ═══ */
+const PROVEEDOR = () => { let n = 0; return { llamar: async () => { n++; return { resultado: `respuesta-${n}`, puntosReales: 10 }; }, llamadas: () => n }; };
+
+test('P0-1: activa y sin autoridad (null) → 0 llamadas, aunque el freno local diga que sí', async () => {
+  const p = PROVEEDOR();
+  const r = await conCuota(null, { activa: true, peticion: pet({}), sinAutoridad: async () => true }, p.llamar);
+  assert.equal(r.ok, false);
+  assert.equal(p.llamadas(), 0);
+  // Autoridad que falla (red) en modo activo: tampoco
+  const caida = { reservar: async () => { throw new Error('sin red'); } } as any;
+  assert.equal((await conCuota(caida, { activa: true, peticion: pet({}), sinAutoridad: async () => true }, p.llamar)).ok, false);
+  assert.equal(p.llamadas(), 0);
+});
+
+test('P0-2: la misma clave dos veces seguidas → UNA llamada física, 10 puntos y el mismo resultado', async () => {
+  const a = nueva();
+  const p = PROVEEDOR();
+  const peticion = pet({ clave: 'operacion-1' });
+  const r1 = await conCuota(a, { activa: true, peticion }, p.llamar);
+  const r2 = await conCuota(a, { activa: true, peticion }, p.llamar);
+  assert.equal(p.llamadas(), 1);
+  assert.equal((await a.estado(CUENTA))!.gastadoReal, 10);
+  assert.deepEqual([r1.ok && r1.resultado, r2.ok && r2.resultado, r2.ok && r2.repetida], ['respuesta-1', 'respuesta-1', true]);
+});
+
+test('P0-2: la misma clave a la vez → una llamada; la otra recibe «en curso»', async () => {
+  const a = nueva();
+  let n = 0;
+  const lenta = async () => { n++; await new Promise((r) => setTimeout(r, 20)); return { resultado: 'ok', puntosReales: 10 }; };
+  const peticion = pet({ clave: 'a-la-vez' });
+  const [x, y] = await Promise.all([conCuota(a, { activa: true, peticion }, lenta), conCuota(a, { activa: true, peticion }, lenta)]);
+  assert.equal(n, 1);
+  assert.deepEqual([x.ok, y.ok ? 'ok' : (y as any).motivo].sort(), ['en_curso', true].sort() as any);
+});
+
+test('una clave reutilizada para OTRA petición se rechaza; una dudosa no se repite hasta reconciliar', async () => {
+  const a = nueva();
+  const p = PROVEEDOR();
+  await conCuota(a, { activa: true, peticion: pet({ clave: 'x', endpoint: '/product/query' }) }, p.llamar);
+  const otra = await conCuota(a, { activa: true, peticion: pet({ clave: 'x', endpoint: '/logistic/freightCalculate' }) }, p.llamar);
+  assert.equal(!otra.ok && otra.motivo, 'clave_reutilizada');
+  // Confirmación que nunca entra: caduca como incierta y no se vuelve a llamar con esa clave
+  const sinConfirmar = { ...a, reservar: a.reservar.bind(a), confirmar: async () => { throw new Error('red'); }, reconciliar: a.reconciliar.bind(a), cancelar: a.cancelar.bind(a), estado: a.estado.bind(a), resolverIncierta: a.resolverIncierta.bind(a) };
+  const r = await conCuota(sinConfirmar, { activa: true, peticion: pet({ clave: 'dudosa', caducaEnMs: 1000 }) }, p.llamar);
+  assert.equal(r.ok && r.confirmacionPendiente, true);
+  reloj += 2000;
+  const rep = await conCuota(a, { activa: true, peticion: pet({ clave: 'dudosa', caducaEnMs: 1000 }) }, p.llamar);
+  assert.equal(!rep.ok && rep.motivo, 'por_reconciliar');
+  assert.equal(p.llamadas(), 2, 'la repetición dudosa no llamó');
+  assert.equal((await a.estado(CUENTA))!.gastadoReal, 20, 'la dudosa cuenta como gastada');
+});
+
+test('cambio de día UTC: lo de ayer no cuenta hoy; fallo de red del proveedor cuenta lo reservado', async () => {
+  const a = nueva();
+  const r = await a.reservar(pet({ puntos: 500, inquilino: null }));
+  await a.confirmar(r.ok ? r.reserva : '', 500);
+  reloj += 24 * 3_600_000;
+  assert.equal((await a.estado(CUENTA))!.gastadoReal, 0);
+  await assert.rejects(conCuota(a, { activa: true, peticion: pet({ clave: 'red' }) }, async () => { throw new Error('timeout'); }));
+  assert.equal((await a.estado(CUENTA))!.gastadoReal, 10);
 });
