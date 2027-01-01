@@ -145,3 +145,35 @@
     background-image: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.06), transparent);
   }
 }
+
+/* Planes 2027 (vista previa): colores propios, menta/turquesa, azul y violeta, con tema oscuro y claro. */
+@layer components {
+  .planes27 {
+    --p-fondo: 224 30% 7%;
+    --p-tarjeta: 222 28% 11%;
+    --p-borde: 217 22% 20%;
+    --p-texto: 210 40% 97%;
+    --p-suave: 215 16% 68%;
+    --p-menta: 168 76% 42%;
+    --p-menta-texto: 166 72% 62%;
+    --p-azul: 217 91% 60%;
+    --p-azul-texto: 213 94% 76%;
+    --p-azul-fuerte: 221 83% 53%;
+    --p-violeta: 258 88% 66%;
+    --p-violeta-texto: 256 92% 82%;
+  }
+  .planes27[data-tema='claro'] {
+    --p-fondo: 210 40% 98%;
+    --p-tarjeta: 0 0% 100%;
+    --p-borde: 214 24% 86%;
+    --p-texto: 222 40% 12%;
+    --p-suave: 215 16% 36%;
+    --p-menta: 168 76% 36%;
+    --p-menta-texto: 170 80% 24%;
+    --p-azul: 221 83% 53%;
+    --p-azul-texto: 224 76% 40%;
+    --p-azul-fuerte: 224 76% 48%;
+    --p-violeta: 262 72% 56%;
+    --p-violeta-texto: 263 70% 40%;
+  }
+}
