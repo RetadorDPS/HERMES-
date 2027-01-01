@@ -53,7 +53,7 @@ estática se construye bien (`RUTA_BASE=/HERMES- node scripts/estatico/construir
 | **P1** vigilante | CORREGIDO · PROBADO | `1beb1e4` | Lectura rotatoria: 50.000 productos con 20.000 por vuelta → todos en 3 vueltas. Catálogo por trozos. Sin una llamada por cuenta. Ociosos a 24 h en las cuentas de hoy; 60 h solo con la oferta 2027 |
 | **P1** devolver cupo de PAGINA | COMPROBADO · sin cambios | `1beb1e4` | La función de producción no depende del tipo: devuelve PAGINA en el mes y el día y nunca baja de 0 (prueba en Postgres local con su definición real) |
 | **P1** telemetría | CORREGIDO | `1beb1e4` | CJ anota también la llamada sin respuesta (red o tiempo). AliExpress anota el fallo del token. Origen «asistente» propagado desde el MCP a `acciones-usuario` e `importar-enlace` |
-| **P1** caché de configuración | CORREGIDO | este corte | Publicar, actualizar precios y activar el precio automático piden SIEMPRE la configuración fresca a Retador; la caché solo se usa para preparar y sincronizar |
+| **P1** caché de configuración | CORREGIDO | `fa820fb` | Publicar, actualizar precios y activar el precio automático piden SIEMPRE la configuración fresca a Retador; la caché solo se usa para preparar y sincronizar |
 | **R1** conjunto | TERMINADO | — | Todo lo que depende de DP está corregido y probado |
 | **R2** producción | BLOQUEADO (autorización de Daniel, acto por acto) | — | Ver «Autorizaciones pendientes» |
 | **R3** Retador | BLOQUEADO (Retador) | — | Autoridad de cuota persistente, aviso `pedido_nuevo` de prueba, identidad común de CJ, cuota de AliExpress, plan conjunto e IA. Ver el relevo |
