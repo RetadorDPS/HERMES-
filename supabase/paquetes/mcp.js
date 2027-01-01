@@ -1015,6 +1015,7 @@ var HERRAMIENTAS = [
         popularidad: r.popularidad ?? null,
         valoracion: r.valoracion ?? null,
         enlace: r.url,
+        imagen: r.imagen ?? null,
         ya_en_catalogo: r.itemId ? { producto_id: r.itemId } : null
       }));
       return resultado({
