@@ -161,6 +161,22 @@ async function renovarSiHaceFalta(tienda: any, token: string): Promise<{ tienda:
 }
 
 /** Llama a Retador con la clave de la tienda (la renueva sola si está por caducar); si ya no sirve, la cuenta pasa a «no vinculada». */
+/**
+ * Caché de la configuración de Retador (`dropship-config`) en la memoria de la función, 5 minutos por tienda (D3 2027).
+ * En el registro de Retador `config` se pidió 2.181 veces: casi siempre para lo mismo (tarifas, límites y capacidades no cambian
+ * de un minuto a otro). Cuando cambian, Retador manda el aviso `tarifas_cambiadas`, que pide la acción `config` y esta SIEMPRE va
+ * a Retador (fresca) y renueva la caché. Lo que mueve dinero (publicar, actualizar) vuelve a comprobarlo Retador en su lado.
+ */
+const CACHE_CONFIG_MS = 5 * 60_000;
+const cacheConfig = new Map<string, { en: number; cfg: any }>();
+async function configDe(tienda: any, fresca = false) {
+  const previa = cacheConfig.get(String(tienda.id));
+  if (!fresca && previa && Date.now() - previa.en < CACHE_CONFIG_MS) return previa.cfg;
+  const cfg = await conRetador(tienda, "config");
+  cacheConfig.set(String(tienda.id), { en: Date.now(), cfg });
+  return cfg;
+}
+
 async function conRetador(tienda: any, accion: Parameters<typeof llamarRetador>[1], cuerpo: Record<string, unknown> = {}) {
   let token: string;
   try {
@@ -601,14 +617,14 @@ async function accionDesconectar(uid: string, cuerpo: any) {
 
 async function accionConfig(uid: string, cuerpo: any) {
   const tienda = await tiendaPropia(uid, cuerpo.storeId);
-  const cfg = await conRetador(tienda, "config");
+  const cfg = await configDe(tienda, true);
   const ajustes = await guardarConfig(tienda, cfg);
   return { tienda: vistaTienda({ ...tienda, settings: ajustes, status: "CONNECTED", lastError: null }) };
 }
 
 async function accionPreparar(uid: string, cuerpo: any) {
   const tienda = await tiendaPropia(uid, cuerpo.storeId);
-  const cfg = await conRetador(tienda, "config");
+  const cfg = await configDe(tienda);
   await guardarConfig(tienda, cfg);
   const tarifas = tarifasDeConfig(cfg);
   const { item, ficha, proveedor } = await leerCatalogo(cuerpo.itemId);
@@ -813,7 +829,7 @@ async function comprobarTopeActivos(uid: string) {
 async function accionPublicar(uid: string, cuerpo: any) {
   const tienda = await tiendaPropia(uid, cuerpo.storeId);
   await comprobarTopeActivos(uid);
-  const cfg = await conRetador(tienda, "config");
+  const cfg = await configDe(tienda);
   await guardarConfig(tienda, cfg);
   const tarifas = tarifasDeConfig(cfg);
   if (!tarifas) throw new ErrorApp("config_incompleta", "Retador no ha enviado sus tarifas, así que no se puede calcular tu beneficio. Inténtalo más tarde.");
@@ -1010,7 +1026,7 @@ async function accionActualizar(uid: string, cuerpo: any) {
   const cambios: string[] = [];
   // La configuración de Retador se lee una sola vez, y solo si hace falta
   let cfgLeida: any = null;
-  const leerCfg = async () => (cfgLeida ??= await conRetador(tienda, "config"));
+  const leerCfg = async () => (cfgLeida ??= await configDe(tienda));
   // Ficha actual del proveedor (si sigue en el catálogo): con ella se comprueba el precio mínimo con el coste de HOY, no con el de cuando se publicó
   let catLeido: Awaited<ReturnType<typeof catalogoDeProducto>> | undefined;
   const leerCat = async () => (catLeido === undefined ? (catLeido = await catalogoDeProducto(p)) : catLeido);
@@ -1326,7 +1342,7 @@ async function accionSincronizar(uid: string, cuerpo: any) {
 
   const cat = await catalogoDeProducto(p);
   if (!cat) return { omitido: "sin_ficha" };
-  const cfg = await conRetador(tienda, "config");
+  const cfg = await configDe(tienda);
   const tarifas = tarifasDeConfig(cfg);
   const admiteEnvio = cfg.capacidades?.envio_resumen === true;
   const admiteResenas = cfg.capacidades?.resenas_proveedor === true;
@@ -1543,7 +1559,7 @@ async function accionPrecioAuto(uid: string, cuerpo: any) {
   }
   const cat = await catalogoDeProducto(p);
   if (!cat) throw new ErrorApp("sin_ficha", "Este producto ya no tiene ficha en el catálogo, así que no se puede calcular su precio con la regla.");
-  const cfg = await conRetador(tienda, "config");
+  const cfg = await configDe(tienda);
   const tarifas = tarifasDeConfig(cfg);
   if (!tarifas) throw new ErrorApp("config_incompleta", "Retador no ha enviado sus tarifas, así que no se puede calcular el precio mínimo. Inténtalo más tarde.");
   const estadoRemoto = await conRetador(tienda, "estado", { refs: [ref] });

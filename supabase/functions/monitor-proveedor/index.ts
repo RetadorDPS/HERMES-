@@ -11,7 +11,7 @@
  * COLA CON PRIORIDAD (cada producto se vuelve a mirar según lo importante que es):
  *   · URGENTE (cada 1 h): tiene pedidos pagados sin comprar o le quedan 5 existencias o menos;
  *   · NORMAL (cada 6 h): ha vendido en los últimos 30 días o se publicó hace menos de 7 días;
- *   · OCIOSO (cada 24 h): el resto.
+ *   · OCIOSO (cada 60 h desde la D3 de 2027; antes 24 h): el resto. Todo se lee por páginas y se respeta el tope de vigilados del plan (`cola.ts`).
  * Un mismo producto del proveedor publicado por varias personas se revisa UNA sola vez.
  *
  * PRESUPUESTO POR PROVEEDOR: se cuentan las llamadas de cada día y de cada proveedor (tabla `UsoProveedorDia`). Si el día tiene un tope
@@ -30,12 +30,10 @@
  */
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { aplicarTopeVigilados, INTERVALO_MS, leerPorPaginas, ORDEN_NIVEL, trozos, type Nivel } from "./cola.ts";
 import { describirCambio, esCambioDeRiesgo, esCambioRelevante, type Cambio } from "./cambios.ts";
 
 const FUNCION: Record<string, string> = { CJ_DROPSHIPPING: "cj-catalogo", ALIEXPRESS: "ali-catalogo" };
-type Nivel = "urgente" | "normal" | "ocioso";
-const INTERVALO_MS: Record<Nivel, number> = { urgente: 3_600_000, normal: 6 * 3_600_000, ocioso: 24 * 3_600_000 };
-const ORDEN_NIVEL: Record<Nivel, number> = { urgente: 0, normal: 1, ocioso: 2 };
 const REINTENTAR_FALLO_MS = 3_600_000;
 const AVISO_RETIRADA_CADA_MS = 24 * 3_600_000;
 const STOCK_BAJO = 5;
@@ -109,21 +107,33 @@ Deno.serve(async (req) => {
     // ── Qué productos publicados hay que vigilar ──
     const { data: proveedores } = await servicio.from("Supplier").select("id,type");
     const tipoDe = new Map<string, string>((proveedores ?? []).map((p: any) => [String(p.id), String(p.type)]));
-    const { data: productos } = await servicio
-      .from("Product")
-      .select("id,userId,storeId,supplierId,supplierProductId,storeProductId,status,stockTotal,createdAt,rawPayload")
-      .eq("isMonitored", true)
-      .in("status", ["ACTIVE", "OUT_OF_STOCK", "PAUSED"])
-      .not("supplierProductId", "is", null)
-      .limit(2000);
-    const vigilados = (productos ?? []).filter((p: any) => tipoDe.has(String(p.supplierId)));
-    if (!vigilados.length) return responder({ ok: true, origen, vigilados: 0, revisados: 0, mensaje: "No hay productos publicados que vigilar." });
+    // Todos, por páginas (antes se cortaba en 2.000 sin avisar)
+    const { filas: productos, cortado: productosCortados } = await leerPorPaginas<any>((desde, hasta) =>
+      servicio
+        .from("Product")
+        .select("id,userId,storeId,supplierId,supplierProductId,storeProductId,status,stockTotal,createdAt,rawPayload")
+        .eq("isMonitored", true)
+        .in("status", ["ACTIVE", "OUT_OF_STOCK", "PAUSED"])
+        .not("supplierProductId", "is", null)
+        .order("id")
+        .range(desde, hasta));
+    if (productosCortados) console.warn("monitor: la lista de productos vigilados supera el freno de lectura; el resto espera a la próxima vuelta");
+    const vigiladosTodos = (productos ?? []).filter((p: any) => tipoDe.has(String(p.supplierId)));
+    if (!vigiladosTodos.length) return responder({ ok: true, origen, vigilados: 0, revisados: 0, mensaje: "No hay productos publicados que vigilar." });
 
     // ── Importancia de cada producto: pedidos sin comprar, ventas recientes, poco stock ──
-    const idsProductos = vigilados.map((p: any) => p.id);
-    const { data: lineas } = await servicio.from("OrderItem").select("productId,orderId").in("productId", idsProductos).limit(5000);
-    const idsPedidos = [...new Set((lineas ?? []).map((l: any) => l.orderId))];
-    const { data: pedidos } = idsPedidos.length ? await servicio.from("Order").select("id,status,orderedAt").in("id", idsPedidos) : { data: [] as any[] };
+    const idsProductos = vigiladosTodos.map((p: any) => p.id);
+    const lineas: any[] = [];
+    for (const t of trozos(idsProductos)) {
+      const { filas } = await leerPorPaginas<any>((desde, hasta) => servicio.from("OrderItem").select("productId,orderId").in("productId", t).order("id").range(desde, hasta));
+      lineas.push(...filas);
+    }
+    const idsPedidos = [...new Set(lineas.map((l: any) => l.orderId))];
+    const pedidos: any[] = [];
+    for (const t of trozos(idsPedidos)) {
+      const { data } = await servicio.from("Order").select("id,status,orderedAt").in("id", t);
+      pedidos.push(...(data ?? []));
+    }
     const estadoPedido = new Map<string, { status: string; en: number }>((pedidos ?? []).map((o: any) => [o.id, { status: String(o.status), en: aMs(o.orderedAt) }]));
     const abiertos = new Set<string>();
     const conVentas = new Set<string>();
@@ -138,6 +148,16 @@ Deno.serve(async (req) => {
       if (conVentas.has(p.id) || Date.now() - aMs(p.createdAt) < NUEVO_DIAS_MS) return "normal";
       return "ocioso";
     };
+
+    // Tope de vigilados del plan (oferta 2027, si la base la tiene y la cuenta está en esa versión; con la de hoy, sin tope)
+    const topes = new Map<string, number | null>();
+    for (const cuenta of new Set(vigiladosTodos.map((p: any) => String(p.userId)))) {
+      const c = await servicio.rpc("capacidad_de_usuario", { p_user: cuenta });
+      const v = c.error ? null : (c.data as any)?.vigilados;
+      topes.set(cuenta, typeof v === "number" ? v : null);
+    }
+    const { dentro: vigilados, fueraPorCuenta } = aplicarTopeVigilados(vigiladosTodos, (u) => topes.get(u) ?? null, nivelDeProducto);
+    const fueraDelPlan = Object.values(fueraPorCuenta).reduce((a, b) => a + b, 0);
 
     // Un mismo producto del proveedor puede estar publicado por varias personas: se revisa UNA vez y el aviso llega a todas
     const grupos = new Map<string, { provider: string; externalId: string; productos: any[] }>();
@@ -341,7 +361,7 @@ Deno.serve(async (req) => {
 
     const trabajo = resumen.revisados + resumen.fichasRenovadas + resumen.enviosRenovados;
     return responder({
-      ok: true, origen, vigilados: grupos.size, pendientesAntes: pendientes.length, sinCatalogo, ...resumen, detalle,
+      ok: true, origen, vigilados: grupos.size, pendientesAntes: pendientes.length, sinCatalogo, fueraDelPlan, ...resumen, detalle,
       niveles: { urgente: completos.filter((g) => g.nivel === "urgente").length, normal: completos.filter((g) => g.nivel === "normal").length, ocioso: completos.filter((g) => g.nivel === "ocioso").length },
       mensaje: trabajo || pendientes.length
         ? `${resumen.revisados} revisados · ${resumen.cambios} cambios · ${resumen.fallos} fallos` + (resumen.fichasRenovadas ? ` · ${resumen.fichasRenovadas} fichas renovadas` : "") + (resumen.enviosRenovados ? ` · ${resumen.enviosRenovados} envíos renovados` : "") + (resumen.sincronizados || resumen.sincFallos ? ` · ${resumen.sincronizados} actualizados en Retador` + (resumen.sincPausados ? ` (${resumen.sincPausados} pausados por coste)` : "") + (resumen.sincFallos ? ` · ${resumen.sincFallos} sin poder sincronizar` : "") : "")

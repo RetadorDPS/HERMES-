@@ -19,6 +19,7 @@
  */
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { debeProcesarseAviso } from "./avisos-estado.ts";
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
 
@@ -90,6 +91,9 @@ async function procesar(aviso: any) {
   }
 }
 
+/** ¿Hay que (re)procesar este aviso? Nuevo, fallado, o a medias hace más de 2 minutos. Lógica en `avisos-estado.ts` (con pruebas). */
+const debeProcesarse = debeProcesarseAviso;
+
 async function procesarYAnotar(id: string, aviso: any) {
   let error: string | null = null;
   try {
@@ -110,6 +114,18 @@ Deno.serve(async (req) => {
   if (bearer !== "" && bearer === clave) {
     let cuerpo: any = {};
     try { cuerpo = JSON.parse(crudo); } catch { /* sin cuerpo */ }
+    // Red de seguridad: reprocesa, de uno en uno, los avisos de las últimas 48 h que fallaron o se quedaron a medias
+    if (cuerpo?.accion === "reintentar_pendientes") {
+      const { data: pendientes } = await servicio.from("AvisoRetador").select("id,tipo,vendedorId,procesadoEn,error,recibidoEn")
+        .gte("recibidoEn", new Date(Date.now() - 48 * 3_600_000).toISOString()).or("procesadoEn.is.null,error.not.is.null").order("recibidoEn").limit(50);
+      let hechos = 0;
+      for (const a of pendientes ?? []) {
+        if (!debeProcesarse(a, Date.now()) || a.tipo === "prueba") continue;
+        await procesarYAnotar(String(a.id), { id: a.id, tipo: a.tipo, vendedor_id: a.vendedorId });
+        hechos += 1;
+      }
+      return responder({ ok: true, reintentados: hechos });
+    }
     if (cuerpo?.accion !== "registrar") return responder({ ok: false, error: "Acción desconocida" }, 400);
     const [cliente, avisos] = await Promise.all([secreto("retador_cliente_secreto"), secreto("retador_avisos_secreto")]);
     if (!cliente || !avisos) return responder({ ok: false, error: "Faltan los secretos de la aplicación" }, 500);
@@ -131,9 +147,10 @@ Deno.serve(async (req) => {
   const id = String(aviso?.id ?? req.headers.get("x-retador-aviso-id") ?? "");
   if (!id || id.length > 200 || typeof aviso?.tipo !== "string") return responder({ ok: false, error: "Aviso incompleto" }, 400);
 
-  // Sin duplicados: un mismo `id` ya procesado se contesta con éxito sin repetir el trabajo
-  const { data: previo } = await servicio.from("AvisoRetador").select("id,procesadoEn").eq("id", id).maybeSingle();
-  if (previo?.procesadoEn) return responder({ ok: true, duplicado: true });
+  // Sin duplicados: un mismo `id` ya procesado BIEN se contesta con éxito sin repetir el trabajo. Si la vez anterior falló, o se quedó a
+  // medias hace más de 2 minutos (el proceso se cortó), el reintento de Retador lo vuelve a hacer; si está en marcha ahora, no se duplica.
+  const { data: previo } = await servicio.from("AvisoRetador").select("id,procesadoEn,error,recibidoEn").eq("id", id).maybeSingle();
+  if (!debeProcesarse(previo, Date.now())) return responder({ ok: true, duplicado: true });
   if (!previo) {
     const { error } = await servicio.from("AvisoRetador").insert({ id, tipo: aviso.tipo.slice(0, 60), vendedorId: aviso.vendedor_id ? String(aviso.vendedor_id).slice(0, 100) : null });
     if (error && !/duplicate|unique/i.test(error.message)) return responder({ ok: false, error: "No se pudo anotar el aviso" }, 500);

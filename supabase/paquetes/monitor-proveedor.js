@@ -2,6 +2,49 @@
 // supabase/functions/monitor-proveedor/index.ts
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
+// supabase/functions/monitor-proveedor/cola.ts
+var INTERVALO_MS = { urgente: 36e5, normal: 6 * 36e5, ocioso: 60 * 36e5 };
+var ORDEN_NIVEL = { urgente: 0, normal: 1, ocioso: 2 };
+var TAMANO_PAGINA = 1e3;
+async function leerPorPaginas(pagina, maximo = 5e4) {
+  const filas = [];
+  for (let desde = 0; desde < maximo; desde += TAMANO_PAGINA) {
+    const { data, error } = await pagina(desde, desde + TAMANO_PAGINA - 1);
+    if (error) throw new Error("No se pudo leer la lista completa");
+    const lote = data ?? [];
+    filas.push(...lote);
+    if (lote.length < TAMANO_PAGINA) return { filas, cortado: false };
+  }
+  return { filas, cortado: true };
+}
+function trozos(lista, tamano = 300) {
+  const r = [];
+  for (let i = 0; i < lista.length; i += tamano) r.push(lista.slice(i, i + tamano));
+  return r;
+}
+function aplicarTopeVigilados(productos, topeDe, nivelDe) {
+  const porCuenta = /* @__PURE__ */ new Map();
+  for (const p of productos) porCuenta.set(p.userId, [...porCuenta.get(p.userId) ?? [], p]);
+  const dentro = [];
+  const fueraPorCuenta = {};
+  for (const [cuenta, lista] of porCuenta) {
+    const tope = topeDe(cuenta);
+    if (tope === null) {
+      dentro.push(...lista);
+      continue;
+    }
+    const ordenados = [...lista].sort((a, b) => ORDEN_NIVEL[nivelDe(a)] - ORDEN_NIVEL[nivelDe(b)] || String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")));
+    let usados = 0;
+    for (const p of ordenados) {
+      if (nivelDe(p) === "urgente" || usados < tope) {
+        dentro.push(p);
+        if (nivelDe(p) !== "urgente") usados++;
+      } else fueraPorCuenta[cuenta] = (fueraPorCuenta[cuenta] ?? 0) + 1;
+    }
+  }
+  return { dentro, fueraPorCuenta };
+}
+
 // supabase/functions/_compartido/cambios.ts
 var usd = (n) => n === null ? "—" : `${n.toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} US$`;
 function describirCambio(c) {
@@ -36,8 +79,6 @@ var esCambioDeRiesgo = (c) => c.tipo === "PRECIO_SUBE" || c.tipo === "AGOTADO" |
 
 // supabase/functions/monitor-proveedor/index.ts
 var FUNCION = { CJ_DROPSHIPPING: "cj-catalogo", ALIEXPRESS: "ali-catalogo" };
-var INTERVALO_MS = { urgente: 36e5, normal: 6 * 36e5, ocioso: 24 * 36e5 };
-var ORDEN_NIVEL = { urgente: 0, normal: 1, ocioso: 2 };
 var REINTENTAR_FALLO_MS = 36e5;
 var AVISO_RETIRADA_CADA_MS = 24 * 36e5;
 var STOCK_BAJO = 5;
@@ -90,13 +131,22 @@ Deno.serve(async (req) => {
   try {
     const { data: proveedores } = await servicio.from("Supplier").select("id,type");
     const tipoDe = new Map((proveedores ?? []).map((p) => [String(p.id), String(p.type)]));
-    const { data: productos } = await servicio.from("Product").select("id,userId,storeId,supplierId,supplierProductId,storeProductId,status,stockTotal,createdAt,rawPayload").eq("isMonitored", true).in("status", ["ACTIVE", "OUT_OF_STOCK", "PAUSED"]).not("supplierProductId", "is", null).limit(2e3);
-    const vigilados = (productos ?? []).filter((p) => tipoDe.has(String(p.supplierId)));
-    if (!vigilados.length) return responder({ ok: true, origen, vigilados: 0, revisados: 0, mensaje: "No hay productos publicados que vigilar." });
-    const idsProductos = vigilados.map((p) => p.id);
-    const { data: lineas } = await servicio.from("OrderItem").select("productId,orderId").in("productId", idsProductos).limit(5e3);
-    const idsPedidos = [...new Set((lineas ?? []).map((l) => l.orderId))];
-    const { data: pedidos } = idsPedidos.length ? await servicio.from("Order").select("id,status,orderedAt").in("id", idsPedidos) : { data: [] };
+    const { filas: productos, cortado: productosCortados } = await leerPorPaginas((desde, hasta) => servicio.from("Product").select("id,userId,storeId,supplierId,supplierProductId,storeProductId,status,stockTotal,createdAt,rawPayload").eq("isMonitored", true).in("status", ["ACTIVE", "OUT_OF_STOCK", "PAUSED"]).not("supplierProductId", "is", null).order("id").range(desde, hasta));
+    if (productosCortados) console.warn("monitor: la lista de productos vigilados supera el freno de lectura; el resto espera a la próxima vuelta");
+    const vigiladosTodos = (productos ?? []).filter((p) => tipoDe.has(String(p.supplierId)));
+    if (!vigiladosTodos.length) return responder({ ok: true, origen, vigilados: 0, revisados: 0, mensaje: "No hay productos publicados que vigilar." });
+    const idsProductos = vigiladosTodos.map((p) => p.id);
+    const lineas = [];
+    for (const t of trozos(idsProductos)) {
+      const { filas } = await leerPorPaginas((desde, hasta) => servicio.from("OrderItem").select("productId,orderId").in("productId", t).order("id").range(desde, hasta));
+      lineas.push(...filas);
+    }
+    const idsPedidos = [...new Set(lineas.map((l) => l.orderId))];
+    const pedidos = [];
+    for (const t of trozos(idsPedidos)) {
+      const { data } = await servicio.from("Order").select("id,status,orderedAt").in("id", t);
+      pedidos.push(...data ?? []);
+    }
     const estadoPedido = new Map((pedidos ?? []).map((o) => [o.id, { status: String(o.status), en: aMs(o.orderedAt) }]));
     const abiertos = /* @__PURE__ */ new Set();
     const conVentas = /* @__PURE__ */ new Set();
@@ -111,6 +161,14 @@ Deno.serve(async (req) => {
       if (conVentas.has(p.id) || Date.now() - aMs(p.createdAt) < NUEVO_DIAS_MS) return "normal";
       return "ocioso";
     };
+    const topes = /* @__PURE__ */ new Map();
+    for (const cuenta of new Set(vigiladosTodos.map((p) => String(p.userId)))) {
+      const c = await servicio.rpc("capacidad_de_usuario", { p_user: cuenta });
+      const v = c.error ? null : c.data?.vigilados;
+      topes.set(cuenta, typeof v === "number" ? v : null);
+    }
+    const { dentro: vigilados, fueraPorCuenta } = aplicarTopeVigilados(vigiladosTodos, (u) => topes.get(u) ?? null, nivelDeProducto);
+    const fueraDelPlan = Object.values(fueraPorCuenta).reduce((a, b) => a + b, 0);
     const grupos = /* @__PURE__ */ new Map();
     for (const p of vigilados) {
       const provider = tipoDe.get(String(p.supplierId));
@@ -284,6 +342,7 @@ Deno.serve(async (req) => {
       vigilados: grupos.size,
       pendientesAntes: pendientes.length,
       sinCatalogo,
+      fueraDelPlan,
       ...resumen,
       detalle,
       niveles: { urgente: completos.filter((g) => g.nivel === "urgente").length, normal: completos.filter((g) => g.nivel === "normal").length, ocioso: completos.filter((g) => g.nivel === "ocioso").length },

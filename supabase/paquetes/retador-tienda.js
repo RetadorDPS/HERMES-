@@ -1093,6 +1093,15 @@ async function renovarSiHaceFalta(tienda, token) {
     return { tienda, token };
   }
 }
+var CACHE_CONFIG_MS = 5 * 6e4;
+var cacheConfig = /* @__PURE__ */ new Map();
+async function configDe(tienda, fresca = false) {
+  const previa = cacheConfig.get(String(tienda.id));
+  if (!fresca && previa && Date.now() - previa.en < CACHE_CONFIG_MS) return previa.cfg;
+  const cfg = await conRetador(tienda, "config");
+  cacheConfig.set(String(tienda.id), { en: Date.now(), cfg });
+  return cfg;
+}
 async function conRetador(tienda, accion, cuerpo = {}) {
   let token;
   try {
@@ -1454,13 +1463,13 @@ async function accionDesconectar(uid, cuerpo) {
 }
 async function accionConfig(uid, cuerpo) {
   const tienda = await tiendaPropia(uid, cuerpo.storeId);
-  const cfg = await conRetador(tienda, "config");
+  const cfg = await configDe(tienda, true);
   const ajustes = await guardarConfig(tienda, cfg);
   return { tienda: vistaTienda({ ...tienda, settings: ajustes, status: "CONNECTED", lastError: null }) };
 }
 async function accionPreparar(uid, cuerpo) {
   const tienda = await tiendaPropia(uid, cuerpo.storeId);
-  const cfg = await conRetador(tienda, "config");
+  const cfg = await configDe(tienda);
   await guardarConfig(tienda, cfg);
   const tarifas = tarifasDeConfig(cfg);
   const { item, ficha, proveedor } = await leerCatalogo(cuerpo.itemId);
@@ -1614,7 +1623,7 @@ async function comprobarTopeActivos(uid) {
 async function accionPublicar(uid, cuerpo) {
   const tienda = await tiendaPropia(uid, cuerpo.storeId);
   await comprobarTopeActivos(uid);
-  const cfg = await conRetador(tienda, "config");
+  const cfg = await configDe(tienda);
   await guardarConfig(tienda, cfg);
   const tarifas = tarifasDeConfig(cfg);
   if (!tarifas) throw new ErrorApp("config_incompleta", "Retador no ha enviado sus tarifas, así que no se puede calcular tu beneficio. Inténtalo más tarde.");
@@ -1831,7 +1840,7 @@ async function accionActualizar(uid, cuerpo) {
   const envio = { ref };
   const cambios = [];
   let cfgLeida = null;
-  const leerCfg = async () => cfgLeida ??= await conRetador(tienda, "config");
+  const leerCfg = async () => cfgLeida ??= await configDe(tienda);
   let catLeido;
   const leerCat = async () => catLeido === void 0 ? catLeido = await catalogoDeProducto(p) : catLeido;
   let huellaEnvioNueva = null;
@@ -2119,7 +2128,7 @@ async function accionSincronizar(uid, cuerpo) {
   }
   const cat = await catalogoDeProducto(p);
   if (!cat) return { omitido: "sin_ficha" };
-  const cfg = await conRetador(tienda, "config");
+  const cfg = await configDe(tienda);
   const tarifas = tarifasDeConfig(cfg);
   const admiteEnvio = cfg.capacidades?.envio_resumen === true;
   const admiteResenas = cfg.capacidades?.resenas_proveedor === true;
@@ -2332,7 +2341,7 @@ async function accionPrecioAuto(uid, cuerpo) {
   }
   const cat = await catalogoDeProducto(p);
   if (!cat) throw new ErrorApp("sin_ficha", "Este producto ya no tiene ficha en el catálogo, así que no se puede calcular su precio con la regla.");
-  const cfg = await conRetador(tienda, "config");
+  const cfg = await configDe(tienda);
   const tarifas = tarifasDeConfig(cfg);
   if (!tarifas) throw new ErrorApp("config_incompleta", "Retador no ha enviado sus tarifas, así que no se puede calcular el precio mínimo. Inténtalo más tarde.");
   const estadoRemoto = await conRetador(tienda, "estado", { refs: [ref] });
