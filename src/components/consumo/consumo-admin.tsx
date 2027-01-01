@@ -19,6 +19,7 @@ const NOMBRE_AVISO: Record<string, string> = { pedido_nuevo: 'Pedido nuevo', ped
 
 function Estado({ e }: { e: ResumenProveedor['estado'] }) {
   if (e === 'bien') return <Badge variant="success" className="gap-1"><CheckCircle2 className="size-3" /> Con margen</Badge>;
+  if (e === 'sin_verificar') return <Badge variant="outline" className="gap-1"><Info className="size-3" /> Cuota sin verificar</Badge>;
   if (e === 'atencion') return <Badge variant="warning" className="gap-1"><Info className="size-3" /> Atención</Badge>;
   return <Badge variant="danger" className="gap-1"><AlertTriangle className="size-3" /> En riesgo</Badge>;
 }
@@ -83,7 +84,7 @@ export function PanelConsumoAdmin({ datos, etiqueta }: { datos: ResumenConsumoAd
                 <div><p className="text-lg font-semibold tabular-nums">{n(p.media7)}</p><p className="text-[11px] text-muted-foreground">media 7 días</p></div>
                 <div><p className="text-lg font-semibold tabular-nums">{n(p.pico30.llamadas)}</p><p className="text-[11px] text-muted-foreground">pico 30 días</p></div>
               </div>
-              <BarrasDias dias={ultimos30(datos.proveedores, p.proveedor, hoy)} referencia={p.proveedor === 'ALIEXPRESS' ? { valor: 2286, texto: 'máximo medido sin rechazos' } : undefined} />
+              <BarrasDias dias={ultimos30(datos.proveedores, p.proveedor, hoy)} referencia={p.proveedor === 'ALIEXPRESS' ? { valor: 2286, texto: 'máximo histórico, no es un límite' } : undefined} />
               <p className="text-[11px] text-muted-foreground">
                 Cuota: {p.cuota?.texto ?? 'sin dato'} <span className="opacity-70">({p.cuota?.origen ?? 'sin fuente'})</span>.
                 {p.puntosMinimosHoy !== null && <> Hoy, como mínimo {n(p.puntosMinimosHoy)} puntos ({p.pctCuotaMinimo?.toLocaleString("es-ES")} %) contando solo DropshipPilot.</>}

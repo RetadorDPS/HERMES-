@@ -32,5 +32,5 @@ test('administrador: hoy, media de 7 días, pico y puntos mínimos de CJ sobre 5
   assert.deepEqual(ali.pico30, { llamadas: 2286, dia: '2026-12-24' });
   assert.equal(ali.puntosMinimosHoy, null, 'AliExpress no usa puntos');
   assert.equal(ali.cuota?.puntosDia, null, 'su cuota no se inventa');
-  assert.equal(ali.estado, 'atencion', 'más de la mitad del máximo medido');
+  assert.equal(ali.estado, 'sin_verificar', 'sin cuota publicada no se dice «con margen»');
 });

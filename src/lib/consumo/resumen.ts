@@ -65,8 +65,8 @@ export interface DiaProveedor {
 
 /** Cuota conocida de cada proveedor (datos REALES, con su origen). Lo que no se sabe se dice. */
 export const CUOTA_CONOCIDA: Record<string, { texto: string; puntosDia: number | null; origen: string }> = {
-  CJ_DROPSHIPPING: { texto: '50.000 puntos al día por cuenta (compartidos con Retador)', puntosDia: 50_000, origen: 'Consultado a CJ el 01/01/2027' },
-  ALIEXPRESS: { texto: 'No publicada; el día con más llamadas sin rechazos fue de 2.286', puntosDia: null, origen: 'Medido en nuestro registro (24/12/2026)' },
+  CJ_DROPSHIPPING: { texto: '50.000 puntos al día por cuenta (si Retador usa la misma cuenta, se comparten; sin confirmar)', puntosDia: 50_000, origen: 'Consultado a CJ el 01/01/2027' },
+  ALIEXPRESS: { texto: 'Sin verificar: AliExpress no la publica. El día con más llamadas sin rechazos fue de 2.286 (es un máximo histórico, no un límite)', puntosDia: null, origen: 'Medido en nuestro registro (24/12/2026)' },
 };
 /** Puntos que CJ cobra como MÍNIMO por llamada (la búsqueda cuesta 50). Sin el registro físico, los puntos son un mínimo, no el dato exacto. */
 export const PUNTOS_MINIMOS_CJ = 10;
@@ -82,7 +82,8 @@ export interface ResumenProveedor {
   /** Solo CJ: puntos mínimos de hoy sobre los 50.000 (mínimo, no exacto, hasta que exista el registro físico). */
   puntosMinimosHoy: number | null;
   pctCuotaMinimo: number | null;
-  estado: 'bien' | 'atencion' | 'riesgo';
+  /** «sin_verificar»: el proveedor no publica su cuota; el máximo histórico NO es un límite. */
+  estado: 'bien' | 'atencion' | 'riesgo' | 'sin_verificar';
   cuota: (typeof CUOTA_CONOCIDA)[string] | null;
 }
 
@@ -102,8 +103,9 @@ export function resumenProveedores(filas: DiaProveedor[], hoy: string): ResumenP
     const puntos = p === 'CJ_DROPSHIPPING' ? deHoy * PUNTOS_MINIMOS_CJ : null;
     const pct = puntos !== null && cuota?.puntosDia ? Math.round((puntos / cuota.puntosDia) * 1000) / 10 : null;
     const rechazos30 = dias.reduce((a, d) => a + (d.rechazos ?? 0), 0);
-    const referencia = cuota?.puntosDia ? (pct ?? 0) : p === 'ALIEXPRESS' ? Math.round((deHoy / 2286) * 100) : 0;
-    const estado = referencia >= 80 || dias.some((d) => d.dia === hoy && d.rechazos > 0) ? 'riesgo' : referencia >= 50 ? 'atencion' : 'bien';
+    const rechazoHoy = dias.some((d) => d.dia === hoy && d.rechazos > 0);
+    // Sin cuota publicada no se puede decir «con margen»: se dice que está sin verificar (salvo que hoy ya haya rechazos)
+    const estado: ResumenProveedor['estado'] = rechazoHoy ? 'riesgo' : !cuota?.puntosDia ? 'sin_verificar' : (pct ?? 0) >= 80 ? 'riesgo' : (pct ?? 0) >= 50 ? 'atencion' : 'bien';
     return { proveedor: p, nombre: nombres[p] ?? p, hoy: deHoy, media7, pico30: pico, rechazos30, freno, puntosMinimosHoy: puntos, pctCuotaMinimo: pct, estado, cuota };
   });
 }

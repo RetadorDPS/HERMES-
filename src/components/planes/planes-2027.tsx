@@ -47,10 +47,12 @@ interface Props {
   alEmpezarGratis?: () => void;
   ocupado?: boolean;
   temaInicial?: 'oscuro' | 'claro';
+  /** Solo vista previa: avisa del tema elegido para que la página entera lo siga. */
+  alCambiarTema?: (t: 'oscuro' | 'claro') => void;
   productoInicial?: Producto;
 }
 
-export function Planes2027({ modo, planServidor, alEmpezarGratis, ocupado, temaInicial = 'oscuro', productoInicial = 'ambas' }: Props) {
+export function Planes2027({ modo, planServidor, alEmpezarGratis, ocupado, temaInicial = 'oscuro', productoInicial = 'ambas', alCambiarTema }: Props) {
   const [producto, setProducto] = useState<Producto>(productoInicial);
   const [ciclo, setCiclo] = useState<Ciclo>('mensual');
   const [tema, setTema] = useState<'oscuro' | 'claro'>(temaInicial);
@@ -110,7 +112,7 @@ export function Planes2027({ modo, planServidor, alEmpezarGratis, ocupado, temaI
           </div>
           {modo === 'previa' && (
             <button
-              onClick={() => setTema((t) => (t === 'oscuro' ? 'claro' : 'oscuro'))}
+              onClick={() => setTema((t) => { const n = t === 'oscuro' ? 'claro' : 'oscuro'; alCambiarTema?.(n); return n; })}
               className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-2xl border border-[hsl(var(--p-borde))] bg-[hsl(var(--p-tarjeta))] px-3 py-2 text-[12.5px] text-[hsl(var(--p-suave))]"
               aria-label="Cambiar tema claro u oscuro"
             >
@@ -214,6 +216,10 @@ export function Planes2027({ modo, planServidor, alEmpezarGratis, ocupado, temaI
 
 function Tarjeta({ nivel, producto, ciclo, modo, esActual, alEmpezarGratis, ocupado }: { nivel: Nivel; producto: Producto; ciclo: Ciclo; modo: Props['modo']; esActual: boolean; alEmpezarGratis?: () => void; ocupado?: boolean }) {
   const p = precio(producto, nivel, ciclo);
+  // En el móvil cada tarjeta enseña lo esencial (3 puntos) y el resto con «Ver más»; en pantallas anchas, todo
+  const [abierta, setAbierta] = useState(false);
+  const puntos = [...puntosClave(producto, nivel), ...(producto !== 'retador' && CAPACIDAD_DP[nivel].tanda > 1 ? [`Hasta ${CAPACIDAD_DP[nivel].tanda} productos de una vez`] : [])];
+  const ocultos = Math.max(0, puntos.length - 3);
   const gratis = p.importe === 0;
   const destacado = nivel === 'pro';
   const ahorro = producto === 'ambas' && !gratis ? ahorroConjunto(nivel, ciclo) : null;
@@ -259,19 +265,18 @@ function Tarjeta({ nivel, producto, ciclo, modo, esActual, alEmpezarGratis, ocup
       </div>
 
       <ul className="mt-3 flex-1 space-y-1.5 border-t border-[hsl(var(--p-borde))] pt-3 text-[12.5px]">
-        {puntosClave(producto, nivel).map((t) => (
-          <li key={t} className="flex items-start gap-2">
+        {puntos.map((t, i) => (
+          <li key={t} className={cn('items-start gap-2', i >= 3 && !abierta ? 'hidden sm:flex' : 'flex')}>
             <Check className="mt-0.5 size-3.5 shrink-0 text-[hsl(var(--p-menta-texto))]" />
             <span>{t}</span>
           </li>
         ))}
-        {producto !== 'retador' && CAPACIDAD_DP[nivel].tanda > 1 && (
-          <li className="flex items-start gap-2 text-[hsl(var(--p-suave))]">
-            <Check className="mt-0.5 size-3.5 shrink-0 text-[hsl(var(--p-menta-texto))]" />
-            <span>Hasta {CAPACIDAD_DP[nivel].tanda} productos de una vez</span>
-          </li>
-        )}
       </ul>
+      {ocultos > 0 && (
+        <button type="button" onClick={() => setAbierta((a) => !a)} className="mt-1.5 self-start text-[12px] font-medium text-[hsl(var(--p-azul-texto))] underline-offset-2 hover:underline sm:hidden" aria-expanded={abierta}>
+          {abierta ? 'Ver menos' : `Ver ${ocultos} más`}
+        </button>
+      )}
 
       <div className="mt-4">
         {gratis ? (
