@@ -43,3 +43,8 @@ alter table public."UsoCuota" drop constraint if exists "UsoCuota_tipo_check";
 alter table public."UsoCuota" add constraint "UsoCuota_tipo_check" check (tipo in ('FICHA', 'COTIZACION_ENVIO', 'BUSQUEDA', 'IMPORTACION'));
 commit;
 -- Los valores GRATIS y PREMIUM del tipo PlanTier se quedan sin usar (no se pueden quitar sin rehacer el tipo).
+
+-- Registro de llamadas físicas (003): se quita sin tocar nada más (las funciones desplegadas siguen funcionando: su volcado falla en silencio)
+drop function if exists public.registrar_llamadas_proveedor(jsonb, jsonb);
+drop table if exists public."LlamadaProveedorDia";
+drop table if exists public."CuentaProveedorEstado";
