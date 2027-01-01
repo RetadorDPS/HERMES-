@@ -8,8 +8,11 @@ inicial, en la que los seis hitos estaban «Pendiente». No registra estimacione
 
 - **Rama:** `planificacion/planes-rentabilidad-2027` (nada en `main`).
 - **Versión de la app publicada:** **v97** (sin cambios: no se ha subido nada a `main`).
-- **Vista previa de revisión:** artefacto «Planes 2027 y consumo, vista previa», https://claude.ai/artifact/1ybKuhU7gU6o2QFrFnyPrg
-  (privado de Daniel).
+- **Vista previa de revisión (navegable, móvil y escritorio):** artefacto «Planes 2027 y consumo (propuesta)»,
+  https://claude.ai/artifact/1ybKuhU7gU6o2QFrFnyPrg (privado de Daniel; se abre con su sesión de Claude). Tres pantallas: Planes,
+  Tu consumo y Consumo (administrador), esta última con datos de EJEMPLO.
+- **Revisión independiente de ChatGPT:** [REVISION_PRE_DESPLIEGUE_CHATGPT_2027.md](REVISION_PRE_DESPLIEGUE_CHATGPT_2027.md).
+  Su estado, punto por punto, está en el apartado «Revisión de ChatGPT» más abajo.
 
 **Leyenda:**
 
@@ -35,8 +38,32 @@ inicial, en la que los seis hitos estaban «Pendiente». No registra estimacione
 | D4 Consumo del vendedor y del administrador | TERMINADO · PROBADO (datos reales) · EN PREVIEW | `c73fe87` | «Tu consumo» en Facturación (usa la acción `uso`, YA desplegada). Panel «Consumo y capacidad» en Administración (acción `consumo_admin`, sin desplegar). Capturas `docs/capturas/consumo-2027/`. 2 pruebas |
 | D5 Licencias, IA, cierre y relevo | TERMINADO (documentos y módulos) · licencias BLOQUEADO | `6e43884` | `docs/MATRIZ_LICENCIAS_PROVEEDORES_2027.md`, `docs/contrato-ia-futura.md`, `_compartido/presupuesto-ia.ts`, `_compartido/catalogo-autorizado.ts` (3 pruebas), `docs/RELEVO_A_RETADOR_2027.md` |
 
-**Pruebas totales:** 99 de 99 pasan (`npx tsx --test tests/**/*.test.ts`). Los tipos están limpios (`npx tsc --noEmit`). La versión
+**Pruebas totales:** 111 de 111 pasan tras las correcciones de la revisión (`npx tsx --test tests/**/*.test.ts`). Los tipos están limpios (`npx tsc --noEmit`). La versión
 estática se construye bien (`RUTA_BASE=/HERMES- node scripts/estatico/construir.mjs`).
+
+## Revisión de ChatGPT: estado de cada punto (R0–R3)
+
+| Punto | Estado | Commit | Evidencia |
+|---|---|---|---|
+| **R0** vista previa navegable | TERMINADO · PROBADO · EN PREVIEW | `50970f1` | Artefacto actualizado. En el móvil, 3 puntos por tarjeta y «Ver más»; tema claro en toda la página; aviso «Propuesta»; panel de administración con datos de EJEMPLO (se retiró la copia de datos reales); AliExpress «Cuota sin verificar» y su máximo como «máximo histórico, no es un límite». Comprobado a 360/390/412 px y escritorio, claro y oscuro: 0 desplazamiento lateral, 0 errores y 0 botones de pago. Capturas en `docs/capturas/` |
+| **P0-1** sin autoridad, modo activo | CORREGIDO · PROBADO | `80c4c5d` | Reproducido antes (1 llamada) y después (0 llamadas), también con el freno local a favor y con la autoridad caída |
+| **P0-2** misma clave dos veces | CORREGIDO · PROBADO | `80c4c5d` | Antes: 2 llamadas y 10 puntos. Después: 1 llamada, 10 puntos y el mismo resultado. A la vez: 1 llamada y la otra «en curso». Clave reutilizada para otra petición: rechazada. Reserva caducada sin confirmar: «incierta», cuenta como gastada y no se repite. Confirmación con reintento. Fallo de red y cambio de día UTC probados |
+| **P1** tope de activos con carreras | CORREGIDO · PROBADO (Postgres local) | `1beb1e4` | `005_reserva_activos.sql`: 12 publicaciones a la vez con tope 5 → 5. Se falla cerrado ante un error inesperado; legado y sin límite, sin tope. Los errores al aplicar el plan conjunto quedan anotados y nunca se baja la versión de la oferta |
+| **P1** avisos duplicados a la vez | CORREGIDO · PROBADO | `1beb1e4` | Toma atómica (insertar o actualización condicionada): 3 avisos iguales a la vez → 1 procesado; 2 reintentos de uno fallado → 1. El barrido de 30 min NO se toca |
+| **P1** vigilante | CORREGIDO · PROBADO | `1beb1e4` | Lectura rotatoria: 50.000 productos con 20.000 por vuelta → todos en 3 vueltas. Catálogo por trozos. Sin una llamada por cuenta. Ociosos a 24 h en las cuentas de hoy; 60 h solo con la oferta 2027 |
+| **P1** devolver cupo de PAGINA | COMPROBADO · sin cambios | `1beb1e4` | La función de producción no depende del tipo: devuelve PAGINA en el mes y el día y nunca baja de 0 (prueba en Postgres local con su definición real) |
+| **P1** telemetría | CORREGIDO | `1beb1e4` | CJ anota también la llamada sin respuesta (red o tiempo). AliExpress anota el fallo del token. Origen «asistente» propagado desde el MCP a `acciones-usuario` e `importar-enlace` |
+| **P1** caché de configuración | CORREGIDO | este corte | Publicar, actualizar precios y activar el precio automático piden SIEMPRE la configuración fresca a Retador; la caché solo se usa para preparar y sincronizar |
+| **R1** conjunto | TERMINADO | — | Todo lo que depende de DP está corregido y probado |
+| **R2** producción | BLOQUEADO (autorización de Daniel, acto por acto) | — | Ver «Autorizaciones pendientes» |
+| **R3** Retador | BLOQUEADO (Retador) | — | Autoridad de cuota persistente, aviso `pedido_nuevo` de prueba, identidad común de CJ, cuota de AliExpress, plan conjunto e IA. Ver el relevo |
+
+**Lo que sigue abierto de la revisión (no depende de DP o no es código):**
+
+- La autoridad en memoria es la referencia del contrato, NO un registro de producción. El de verdad lo construye Retador con su base.
+- «Nunca devolver dos veces» el mismo cupo se garantiza en el código que llama (la marca `gastado` se apaga tras devolver). La base
+  no lleva identificador de operación para devolver cupo. Si Retador centraliza las cuotas, conviene añadirlo allí.
+- Los beneficios diferenciales de cada plan (no solo límites) y los precios siguen siendo PROPUESTA hasta que Daniel los valide.
 
 ## Datos medidos (consultas de solo lectura a la base real, 01/01/2027)
 
@@ -74,17 +101,7 @@ estática se construye bien (`RUTA_BASE=/HERMES- node scripts/estatico/construir
 - La recepción de un `pedido_nuevo` real.
 - Las licencias. Todas están PENDIENTES (ver la matriz).
 
-## Autorizaciones pendientes (en UNA lista, para Daniel)
+## Autorizaciones pendientes: una por acto, nunca un permiso global
 
-1. Aplicar `001` y `002` (planes 2027 versionados; ninguna cuenta cambia de versión sola) y desplegar `acciones-usuario`,
-   `retador-tienda` y `monitor-proveedor` con su paquete.
-2. Aplicar `003` (registro de llamadas) y desplegar `cj-catalogo`, `ali-catalogo`, `importar-enlace` y `monitor-proveedor`. Luego
-   medir una semana.
-3. Limpiar el historial de tareas (`004`, parte A): borra 12.132 filas de más de 14 días y programa la limpieza diaria.
-4. Tras una prueba coordinada de `pedido_nuevo` con Retador: barrido de pedidos cada 6 h y reintento de avisos cada hora (`004`,
-   parte B).
-5. Desplegar `retador-avisos` (los avisos que fallaron se rehacen) y `acciones-usuario` (panel de consumo).
-6. Enviar las preguntas de soporte a CJ y a AliExpress (matriz, apartado 3) y mandar las capturas de las consolas.
-7. Borrar las funciones de prueba ya desactivadas: `cj-sonda-ajustes`, `ali-sonda-foto`, `sonda-imagen`, `prueba-importar` y
-   `retador-prueba`.
-8. Poner en marcha la oferta 2027: los precios y los cobros los decide Daniel y el cobro lo hace Retador.
+La lista exacta, con lo que es seguro y lo que no, está en [RELEVO_A_RETADOR_2027.md](RELEVO_A_RETADOR_2027.md), apartado 4. Cada
+punto es un acto separado y se pide por separado. Borrar filas o funciones, cuotas, precios y cobros no forman parte del mismo acto.

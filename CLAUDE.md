@@ -4,6 +4,8 @@
 
 Leer [docs/REVISION_PRE_DESPLIEGUE_CHATGPT_2027.md](docs/REVISION_PRE_DESPLIEGUE_CHATGPT_2027.md): dos defectos reproducidos del adaptador de cuota, otros riesgos y salida por fases. No declarar lista toda la rama para producción. Priorizar corte visual seguro y corregir P0/P1 locales antes del relevo. No autoriza producción, borrado, cobros ni gastos.
 
+**Estado a 01/01/2027:** R0 y R1 TERMINADOS en la rama (P0 y P1 de DP corregidos y probados, 111 pruebas). R2 espera autorización acto por acto y R3 espera a Retador. La lista exacta de lo que es seguro publicar está en `docs/RELEVO_A_RETADOR_2027.md`, apartado 4. Nada aplicado ni desplegado; `main` sigue en v97.
+
 ## MISIÓN ACTIVA DE CIERRE DP (orden posterior de Daniel 01/01/2027)
 
 **Estado a 01/01/2027: D0–D5 entregados en esta rama** (nada aplicado ni desplegado). Estado y evidencias en [docs/CIERRE_DROPSHIPPILOT_2027.md](docs/CIERRE_DROPSHIPPILOT_2027.md); relevo en [docs/RELEVO_A_RETADOR_2027.md](docs/RELEVO_A_RETADOR_2027.md). Versión publicada: v97.

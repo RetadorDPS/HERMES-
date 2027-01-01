@@ -6,6 +6,9 @@ volver a conectar DP para leer nada de esto.
 
 - **Estado de cada hito y evidencias:** [CIERRE_DROPSHIPPILOT_2027.md](CIERRE_DROPSHIPPILOT_2027.md).
 - **Versión de la app publicada:** v97 (`main`, sin cambios en esta misión).
+- **Revisión de ChatGPT:** sus dos fallos P0 y los P1 que dependían de DP están corregidos y probados. Estado punto por punto en el
+  cierre, apartado «Revisión de ChatGPT».
+- **Vista previa navegable:** https://claude.ai/artifact/1ybKuhU7gU6o2QFrFnyPrg (privada de Daniel).
 
 ## 1. Qué queda hecho en DP y dónde
 
@@ -14,15 +17,16 @@ volver a conectar DP para leer nada de esto.
 | Oferta 2027 (precios, capacidades, anual = ×10) | `src/lib/planes/catalogo-2027.ts` (fuente única), `src/components/planes/planes-2027.tsx` | En la vista previa; contratación bloqueada |
 | Planes en el servidor, versionados | `supabase/propuestas/2027/001`, `002` y `900` (marcha atrás) | Sin aplicar; probado en Postgres local |
 | Plan conjunto con nombres iguales | `supabase/functions/_compartido/plan-conjunto.ts` | En el código de `retador-tienda`; solo rige si Retador manda `vendedor.oferta_version = "2027-01"` |
-| Página = unidad, activos y vigilados por plan | `acciones-usuario` (`consumirPagina`, `capacidadDe`), `retador-tienda` (`comprobarTopeActivos`), `monitor-proveedor/cola.ts` | En el código, sin desplegar; si la base no tiene la migración, todo sigue como hoy |
+| Página = unidad, activos y vigilados por plan | `acciones-usuario` (`consumirPagina`, `capacidadDe`), `retador-tienda` (`reservarPlazaActivo` + `005_reserva_activos.sql`), `monitor-proveedor/cola.ts` | En el código, sin desplegar; si la base no tiene la migración, todo sigue como hoy. El tope de activos se reserva de forma atómica |
 | Registro de llamadas físicas | `_compartido/registro-llamadas.ts`, `003_registro_llamadas.sql` | En el código de `cj-catalogo` y `ali-catalogo`, sin desplegar |
-| Cuota compartida (contrato, simulador, adaptador) | `_compartido/cuota-compartida.ts`, `docs/contrato-cuota-compartida.md` | Falta la autoridad en Retador |
-| Avisos fiables y caché de configuración | `retador-avisos` (`avisos-estado.ts`, `reintentar_pendientes`), `retador-tienda` (`configDe`) | Sin desplegar |
+| Cuota compartida (contrato, simulador, adaptador) | `_compartido/cuota-compartida.ts`, `docs/contrato-cuota-compartida.md` | Adaptador corregido (una operación = una llamada física; sin autoridad en modo activo no se llama). Falta la autoridad persistente en Retador |
+| Avisos fiables y caché de configuración | `retador-avisos` (`avisos-estado.ts`: toma atómica, `reintentar_pendientes`), `retador-tienda` (`configDe`, siempre fresca al publicar y al cambiar precios) | Sin desplegar |
 | Mantenimiento de tareas | `004_mantenimiento_tareas.sql` | En simulación; necesita permiso |
 | Consumo del vendedor y del administrador | `src/lib/consumo/resumen.ts`, `src/components/consumo/*`, acción `consumo_admin` | En la vista previa; «Tu consumo» ya funciona con el servidor desplegado |
 | Licencias | `docs/MATRIZ_LICENCIAS_PROVEEDORES_2027.md`, `_compartido/catalogo-autorizado.ts` | Todo PENDIENTE; precarga, reutilización e IA bloqueadas |
 | IA futura | `docs/contrato-ia-futura.md`, `_compartido/presupuesto-ia.ts` | IA propia apagada |
-| Vista previa reproducible | `scripts/vista-previa/construir.sh` | Artefacto «Planes 2027 y consumo, vista previa» |
+| Vista previa reproducible | `scripts/vista-previa/construir.sh` | Artefacto «Planes 2027 y consumo (propuesta)» |
+| Publicación visual mínima (opcional) | `docs/propuestas/publicacion-visual-v98-planes.patch` | Preparada sobre `main`, SIN aplicar ni publicar (ver apartado 4, punto A2) |
 
 ## 2. Lo que tiene que construir Retador (DP no lo puede hacer)
 
@@ -36,7 +40,8 @@ volver a conectar DP para leer nada de esto.
    - Las 5 operaciones, el presupuesto 15/5/10/10/5/5 mil y la firma `x-retador-firma` (`docs/contrato-cuota-compartida.md`,
      apartado 6).
    - Usarla también en sus propias llamadas a CJ.
-   - Debe pasar `tests/proveedores/cuota-compartida.test.ts`.
+   - Debe pasar `tests/proveedores/cuota-compartida.test.ts` (14 pruebas, incluidas las dos de la revisión de ChatGPT).
+   - Debe ser un registro PERSISTENTE (en su base, con bloqueo por cuenta), no la autoridad en memoria, que solo es la referencia.
 3. **Aviso `pedido_nuevo` de prueba firmado hacia DP.** Sin él no se puede bajar el barrido de pedidos. Hoy corre 48 veces al día
    sin ningún pedido.
 4. **Comparar la cuenta de CJ:** que su huella de openId coincida con la de DP (`2f4e9776629d9676`). Si coincide, es la misma cuenta y
@@ -62,34 +67,63 @@ volver a conectar DP para leer nada de esto.
 
 - Con paquete ya generado en `supabase/paquetes/`: `acciones-usuario`, `retador-tienda`, `monitor-proveedor`, `cj-catalogo` y
   `ali-catalogo`.
+- Con paquete también `mcp` (solo cambia la cabecera `x-origen: asistente`).
 - Sin paquete (se despliegan con sus archivos): `retador-avisos` e `importar-enlace`.
 
-## 4. Despliegue seguro (cuando Daniel autorice, paso a paso)
+## 4. Qué está preparado y es seguro publicar (exactamente)
 
-**Cómo se despliega:** igual que hasta ahora (`CLAUDE.md`, «Despliegue de funciones»).
+**Regla:** nada de esta lista está hecho. Cada punto es un acto aparte y necesita el permiso concreto de Daniel. Ninguno cambia los
+derechos de los usuarios ni activa cobros. «Seguro» significa que, con la base tal como está hoy, el comportamiento para las cuentas
+actuales es el mismo (probado), y que tiene marcha atrás.
+
+**A. Seguros: no cambian nada para las cuentas de hoy**
+
+| # | Acto | Qué cambia | Marcha atrás |
+|---|---|---|---|
+| A1 | Vista previa (artefacto privado) | Ya hecho. No toca la app | — |
+| A2 | Aplicar `docs/propuestas/publicacion-visual-v98-planes.patch` a `main` (→ v98) | Añade SOLO la página `/planes` con la propuesta marcada como tal. No toca el registro, «Elige tu plan», Facturación, cuentas ni funciones. Probado: construcción correcta, `/HERMES-/planes/` responde bien a 390 px sin desplazamiento lateral, 66 pruebas de `main` pasan. Hace pública la PROPUESTA de precios: decisión de Daniel | Revertir ese commit |
+| A3 | Aplicar `003_registro_llamadas.sql` | Solo crea dos tablas y una función de anotar. Nadie las usa hasta A4 | `900_marcha_atras.sql` (parte del 003) |
+| A4 | Desplegar `cj-catalogo` y `ali-catalogo` (tras A3) | Empiezan a anotar sus llamadas. Mismas respuestas; una escritura más por petición | Volver a desplegar el `index.ts` anterior |
+| A5 | Desplegar `retador-avisos` | Avisos duplicados a la vez: solo uno se procesa. Los que fallaron se rehacen al reintentar | Ídem |
+| A6 | Desplegar `importar-enlace` y `mcp` | Solo marcan el origen de las llamadas (`x-origen`) | Ídem |
+
+**B. Seguros tras comprobarlos en la base real (necesitan las migraciones del plan, sin activar la oferta)**
+
+| # | Acto | Condición | Qué comprobar después |
+|---|---|---|---|
+| B1 | Aplicar `001` y `002` | Ninguna cuenta cambia: todas quedan en `legado` | Como `authenticated` y con la clave de servicio: `consumir_cuota` responde igual que hoy (lo hace la prueba local con su definición real) |
+| B2 | Aplicar `005_reserva_activos.sql` | Requiere B1. Con `legado` no hay tope | `reservar_plaza_activo` devuelve `sinTope` para las cuentas de hoy |
+| B3 | Desplegar `acciones-usuario` | Sin B1 cae a lo de hoy; con B1 en `legado` responde igual. Añade el panel de consumo (solo administrador) | `uso` y una búsqueda: solo la página 1 gasta |
+| B4 | Desplegar `retador-tienda` | Tope de activos solo en la oferta 2027; configuración fresca al publicar | Preparar y publicar un producto de prueba con permiso |
+| B5 | Desplegar `monitor-proveedor` | Mismos plazos para las cuentas de hoy (ociosos 24 h). Lectura rotatoria | Una vuelta: `fueraDelPlan = 0` |
+
+**C. NO seguros todavía (necesitan algo más que un permiso)**
+
+- Pasar cuentas a la oferta 2027 (`planVersion = '2027-01'`). Cambia derechos: primero Daniel valida los precios, beneficios y
+  capacidades, y Retador el plan conjunto.
+- Publicar la rama entera en `main`. Cambia «Elige tu plan» y Facturación reales con precios aún no validados.
+- `004` parte B (barrido de pedidos cada 6 h y reintento horario de avisos). Solo tras un `pedido_nuevo` de prueba firmado por
+  Retador y comprobado de principio a fin.
+- `004` parte A (borrar 12.132 filas del historial de tareas). Es seguro pero BORRA: acto aparte y explícito.
+- Borrar las 5 funciones de prueba desactivadas. Acto aparte.
+- Conectar `conCuota` con una autoridad real. Falta la autoridad persistente de Retador.
+- Cobros, precarga de catálogo, compartir datos de proveedores e IA propia. Bloqueados por la matriz de licencias y el contrato de IA.
+
+**Cómo se despliega** (igual que hasta ahora, `CLAUDE.md`, «Despliegue de funciones»):
 
 1. `node scripts/desplegar/empaquetar.mjs <función>`.
 2. Subir el paquete a `main`.
 3. Desplegar un `index.ts` de una línea que importa el paquete desde ese commit.
 
-**Orden, con una comprobación en cada paso:**
+**Marcha atrás:** volver a desplegar el `index.ts` del commit anterior (versiones en el `CLAUDE.md` de `main`). `900_marcha_atras.sql`
+deja la base como hoy (001, 002, 003 y 005), probado en local.
 
-1. Aplicar `001` y, aparte, `002`.
-   - Comprobar como usuario `authenticated` que las cuentas siguen en `legado` y que `consumir_cuota` responde igual.
-   - La prueba local ya lo hace: `tests/sql/planes-2027.test.ts`.
-2. Desplegar `acciones-usuario`.
-   - Comprobar `uso` y una búsqueda (solo la página 1 gasta en `legado`).
-3. Aplicar `003` y desplegar `cj-catalogo`, `ali-catalogo` e `importar-enlace`.
-   - Comprobar que se llenan filas en `LlamadaProveedorDia`.
-4. Desplegar `monitor-proveedor`.
-   - Comprobar una vuelta: `fueraDelPlan = 0` con `legado`.
-5. Desplegar `retador-tienda` y `retador-avisos`.
-6. Para pasar una cuenta a la oferta 2027: `update "User" set "planVersion" = '2027-01' where id = …`, de una en una y con permiso.
+**Estado por fases de la revisión:**
 
-**Marcha atrás:**
-
-- Se vuelve a desplegar el `index.ts` del commit anterior. Las versiones anteriores están en `CLAUDE.md` de `main`.
-- `900_marcha_atras.sql` deja la base como hoy. Probado en local.
+- **R0 TERMINADO.** Vista previa navegable.
+- **R1 TERMINADO.** Correcciones de DP y sus pruebas.
+- **R2 PENDIENTE de autorización** (tablas A y B).
+- **R3 PENDIENTE de Retador** (apartado 2).
 
 ## 5. Reglas que siguen vigentes
 
@@ -105,4 +139,4 @@ volver a conectar DP para leer nada de esto.
 
 1. ¿Shopee es otro proveedor o se refería a CJ? En DP no hay nada de Shopee.
 2. Capturas de las consolas de CJ y de AliExpress (sin claves).
-3. Las 8 autorizaciones de `CIERRE_DROPSHIPPILOT_2027.md`.
+3. Qué actos de las tablas A y B del apartado 4 autoriza, uno por uno.

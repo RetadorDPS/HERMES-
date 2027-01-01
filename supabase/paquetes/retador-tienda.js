@@ -1645,7 +1645,7 @@ async function accionPublicar(uid, cuerpo) {
   }
 }
 async function publicarConPlaza(uid, cuerpo, tienda) {
-  const cfg = await configDe(tienda);
+  const cfg = await configDe(tienda, true);
   await guardarConfig(tienda, cfg);
   const tarifas = tarifasDeConfig(cfg);
   if (!tarifas) throw new ErrorApp("config_incompleta", "Retador no ha enviado sus tarifas, así que no se puede calcular tu beneficio. Inténtalo más tarde.");
@@ -1862,7 +1862,7 @@ async function accionActualizar(uid, cuerpo) {
   const envio = { ref };
   const cambios = [];
   let cfgLeida = null;
-  const leerCfg = async () => cfgLeida ??= await configDe(tienda);
+  const leerCfg = async () => cfgLeida ??= await configDe(tienda, true);
   let catLeido;
   const leerCat = async () => catLeido === void 0 ? catLeido = await catalogoDeProducto(p) : catLeido;
   let huellaEnvioNueva = null;
@@ -2363,7 +2363,7 @@ async function accionPrecioAuto(uid, cuerpo) {
   }
   const cat = await catalogoDeProducto(p);
   if (!cat) throw new ErrorApp("sin_ficha", "Este producto ya no tiene ficha en el catálogo, así que no se puede calcular su precio con la regla.");
-  const cfg = await configDe(tienda);
+  const cfg = await configDe(tienda, true);
   const tarifas = tarifasDeConfig(cfg);
   if (!tarifas) throw new ErrorApp("config_incompleta", "Retador no ha enviado sus tarifas, así que no se puede calcular el precio mínimo. Inténtalo más tarde.");
   const estadoRemoto = await conRetador(tienda, "estado", { refs: [ref] });

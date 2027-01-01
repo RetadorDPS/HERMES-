@@ -169,7 +169,9 @@ async function renovarSiHaceFalta(tienda: any, token: string): Promise<{ tienda:
  * Caché de la configuración de Retador (`dropship-config`) en la memoria de la función, 5 minutos por tienda (D3 2027).
  * En el registro de Retador `config` se pidió 2.181 veces: casi siempre para lo mismo (tarifas, límites y capacidades no cambian
  * de un minuto a otro). Cuando cambian, Retador manda el aviso `tarifas_cambiadas`, que pide la acción `config` y esta SIEMPRE va
- * a Retador (fresca) y renueva la caché. Lo que mueve dinero (publicar, actualizar) vuelve a comprobarlo Retador en su lado.
+ * a Retador (fresca) y renueva la caché. Lo que mueve dinero (publicar, actualizar precios y el precio automático a mano) pide
+ * SIEMPRE la configuración fresca: la caché solo se usa para preparar y para la sincronización, y Retador vuelve a comprobar
+ * precios y mínimos en su lado. Como mucho una instancia puede ver tarifas de hace 5 minutos al PREPARAR (nunca al publicar).
  */
 const CACHE_CONFIG_MS = 5 * 60_000;
 const cacheConfig = new Map<string, { en: number; cfg: any }>();
@@ -855,7 +857,7 @@ async function accionPublicar(uid: string, cuerpo: any) {
 }
 
 async function publicarConPlaza(uid: string, cuerpo: any, tienda: any) {
-  const cfg = await configDe(tienda);
+  const cfg = await configDe(tienda, true);
   await guardarConfig(tienda, cfg);
   const tarifas = tarifasDeConfig(cfg);
   if (!tarifas) throw new ErrorApp("config_incompleta", "Retador no ha enviado sus tarifas, así que no se puede calcular tu beneficio. Inténtalo más tarde.");
@@ -1052,7 +1054,7 @@ async function accionActualizar(uid: string, cuerpo: any) {
   const cambios: string[] = [];
   // La configuración de Retador se lee una sola vez, y solo si hace falta
   let cfgLeida: any = null;
-  const leerCfg = async () => (cfgLeida ??= await configDe(tienda));
+  const leerCfg = async () => (cfgLeida ??= await configDe(tienda, true));
   // Ficha actual del proveedor (si sigue en el catálogo): con ella se comprueba el precio mínimo con el coste de HOY, no con el de cuando se publicó
   let catLeido: Awaited<ReturnType<typeof catalogoDeProducto>> | undefined;
   const leerCat = async () => (catLeido === undefined ? (catLeido = await catalogoDeProducto(p)) : catLeido);
@@ -1585,7 +1587,7 @@ async function accionPrecioAuto(uid: string, cuerpo: any) {
   }
   const cat = await catalogoDeProducto(p);
   if (!cat) throw new ErrorApp("sin_ficha", "Este producto ya no tiene ficha en el catálogo, así que no se puede calcular su precio con la regla.");
-  const cfg = await configDe(tienda);
+  const cfg = await configDe(tienda, true);
   const tarifas = tarifasDeConfig(cfg);
   if (!tarifas) throw new ErrorApp("config_incompleta", "Retador no ha enviado sus tarifas, así que no se puede calcular el precio mínimo. Inténtalo más tarde.");
   const estadoRemoto = await conRetador(tienda, "estado", { refs: [ref] });
