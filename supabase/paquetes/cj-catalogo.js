@@ -151,6 +151,89 @@ function envioExactoDeVariante(ficha, variante, origenes = null) {
   return salida;
 }
 
+// supabase/functions/_compartido/registro-llamadas.ts
+var PUNTOS_CJ = {
+  "/product/listV2": 50,
+  "/product/list": 50,
+  "/product/query": 10,
+  "/product/variant/query": 10,
+  "/product/variant/queryByVid": 10,
+  "/product/stock/getInventoryByPid": 10,
+  "/product/stock/queryByVid": 10,
+  "/logistic/freightCalculate": 10,
+  "/product/productComments": 10,
+  "/product/getCategory": 0,
+  "/authentication/getAccessToken": 0,
+  "/setting/get": 0
+};
+function limpiarEndpoint(url) {
+  const sinQuery = url.split("?")[0].split("#")[0];
+  const ruta = sinQuery.replace(/^https?:\/\/[^/]+/, "").replace(/^\/api2\.0\/v1/, "");
+  return ruta.startsWith("aliexpress.") ? ruta : ruta.replace(/\/+$/, "") || "/";
+}
+var ORIGENES = ["usuario", "vigilante", "asistente", "administracion", "importar", "retador", "otro"];
+function origenValido(o) {
+  return ORIGENES.includes(String(o)) ? String(o) : "otro";
+}
+var RegistroLlamadas = class {
+  constructor(proveedor, accion = "desconocida", origen = "otro", ahora = () => /* @__PURE__ */ new Date()) {
+    this.proveedor = proveedor;
+    this.accion = accion;
+    this.origen = origen;
+    this.ahora = ahora;
+  }
+  proveedor;
+  accion;
+  origen;
+  ahora;
+  anotaciones = [];
+  cuenta = null;
+  fijarContexto(accion, origen) {
+    this.accion = String(accion || "desconocida").slice(0, 40);
+    this.origen = origenValido(origen);
+  }
+  anotar(a) {
+    this.anotaciones.push({ endpoint: limpiarEndpoint(a.endpoint).slice(0, 80), ok: a.ok, limite: a.limite === true, ms: Math.max(0, Math.round(a.ms)) });
+  }
+  /** `pointsInfo` de CJ: lo usado hoy por la cuenta (dato de CJ, no nuestro). Se guarda el último. */
+  puntosDeCuenta(info) {
+    const i = info;
+    const total = Number(i?.total);
+    const usados = Number(i?.usedToday);
+    if (Number.isFinite(total) && total > 0 && Number.isFinite(usados) && usados >= 0) this.cuenta = { total, usadosHoy: usados, vistoEn: this.ahora().toISOString() };
+  }
+  get total() {
+    return this.anotaciones.length;
+  }
+  /** Filas agregadas, listas para volcar. */
+  filas() {
+    const dia = this.ahora().toISOString().slice(0, 10);
+    const mapa = /* @__PURE__ */ new Map();
+    for (const a of this.anotaciones) {
+      const resultado = a.limite ? "limite" : a.ok ? "ok" : "error";
+      const k = `${a.endpoint}|${resultado}`;
+      const puntos = this.proveedor === "CJ_DROPSHIPPING" ? PUNTOS_CJ[a.endpoint] ?? 10 : null;
+      const f = mapa.get(k) ?? { dia, proveedor: this.proveedor, endpoint: a.endpoint, accion: this.accion, origen: this.origen, resultado, llamadas: 0, puntos: puntos === null ? null : 0, ms_total: 0, ms_max: 0 };
+      f.llamadas += 1;
+      if (f.puntos !== null && puntos !== null) f.puntos += puntos;
+      f.ms_total += a.ms;
+      f.ms_max = Math.max(f.ms_max, a.ms);
+      mapa.set(k, f);
+    }
+    return [...mapa.values()];
+  }
+  /** Vuelca a la base con un cliente de Supabase (o cualquier objeto con `rpc`). Nunca lanza. */
+  async volcar(cliente) {
+    if (!this.anotaciones.length && !this.cuenta) return true;
+    try {
+      const r = await cliente.rpc("registrar_llamadas_proveedor", { p_filas: this.filas(), p_cuenta: this.cuenta ? { proveedor: this.proveedor, ...this.cuenta } : null });
+      return !r.error;
+    } catch {
+      return false;
+    }
+  }
+};
+
 // supabase/functions/cj-catalogo/index.ts
 var BASE = "https://developers.cjdropshipping.com/api2.0/v1";
 var PROVEEDOR = "CJ_DROPSHIPPING";
@@ -425,7 +508,7 @@ function variantesDeCj(variantesCrudas, invVariantes) {
     };
   });
 }
-Deno.serve(async (req) => {
+async function atender(req, registro) {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return responder({ ok: false, error: "Usa POST" }, 405);
   const servicio = createClient(Deno.env.get("SUPABASE_URL"), Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -433,6 +516,7 @@ Deno.serve(async (req) => {
   const cuerpo = await req.json().catch(() => ({}));
   let accion = cuerpo?.accion ?? "probar";
   const interna = jwt !== "" && jwt === Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  registro.fijarContexto(accion, interna ? cuerpo?.origen : "administracion");
   if (interna) {
     if (accion !== "importar" && accion !== "envio" && accion !== "refrescar" && accion !== "detalle" && accion !== "buscar" && accion !== "envio_variantes") return responder({ ok: false, error: "Esta acción no está permitida por la vía interna" }, 403);
   } else {
@@ -475,8 +559,12 @@ Deno.serve(async (req) => {
     const control = new AbortController();
     const t = setTimeout(() => control.abort(), 25e3);
     try {
+      const inicioLlamada = Date.now();
       const res = await fetch(url, { ...init, signal: control.signal });
       const json = await res.json().catch(() => ({}));
+      const limite = res.status === 429 || /too many|limit/i.test(String(json?.message ?? ""));
+      registro.anotar({ endpoint: url, ok: res.ok && json?.result !== false, limite, ms: Date.now() - inicioLlamada });
+      registro.puntosDeCuenta(json?.pointsInfo);
       return { res, json };
     } finally {
       ultimaLlamada = Date.now();
@@ -977,4 +1065,12 @@ Deno.serve(async (req) => {
     return await cerrarOk({ mensaje: `${hechas} cotizaciones nuevas (almacenes ${origenes.join(", ")} → ${destinos.length} destinos)`, resumen, avisos });
   }
   return responder({ ok: false, error: `Acción desconocida: ${accion}`, ...diagnostico });
+}
+Deno.serve(async (req) => {
+  const registro = new RegistroLlamadas("CJ_DROPSHIPPING");
+  try {
+    return await atender(req, registro);
+  } finally {
+    await registro.volcar(createClient(Deno.env.get("SUPABASE_URL"), Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } }));
+  }
 });

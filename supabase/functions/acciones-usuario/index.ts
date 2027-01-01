@@ -145,7 +145,7 @@ async function llamarProveedor(provider: string, cuerpo: Record<string, unknown>
   const r = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/${funcion}`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}` },
-    body: JSON.stringify(cuerpo),
+    body: JSON.stringify({ origen: "usuario", ...cuerpo }),
     signal: AbortSignal.timeout(140_000),
   });
   return await r.json().catch(() => ({ ok: false, error: "El proveedor no respondió con datos válidos" }));

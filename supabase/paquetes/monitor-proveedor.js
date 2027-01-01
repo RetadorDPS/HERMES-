@@ -144,7 +144,7 @@ Deno.serve(async (req) => {
         const res = await fetch(`${urlSupabase}/functions/v1/${FUNCION[provider]}`, {
           method: "POST",
           headers: { Authorization: `Bearer ${claveServicio}`, "Content-Type": "application/json" },
-          body: JSON.stringify(cuerpoLlamada),
+          body: JSON.stringify({ origen: "vigilante", ...cuerpoLlamada }),
           signal: AbortSignal.timeout(12e4)
         });
         json = await res.json().catch(() => ({}));

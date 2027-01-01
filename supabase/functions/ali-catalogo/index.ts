@@ -26,6 +26,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 import { compararVariantes, vigilarVariantes } from "./cambios.ts";
 import { guardarListado } from "./catalogo-guardar.ts";
 import { envioExactoDeVariante, varianteDe } from "./opciones-envio.ts";
+import { RegistroLlamadas } from "./registro-llamadas.ts";
 
 const GATEWAY = "https://api-sg.aliexpress.com/sync";
 const PROVEEDOR = "ALIEXPRESS";
@@ -181,7 +182,7 @@ const MENSAJES: Record<string, string> = {
   "1001": "Falta un parámetro obligatorio",
 };
 
-Deno.serve(async (req) => {
+async function atender(req: Request, registro: RegistroLlamadas): Promise<Response> {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return responder({ ok: false, error: "Usa POST" }, 405);
 
@@ -194,6 +195,7 @@ Deno.serve(async (req) => {
   const cuerpo = await req.json().catch(() => ({}));
   let accion: string = cuerpo?.accion ?? "probar";
   const interna = jwt !== "" && jwt === Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  registro.fijarContexto(String(cuerpo?.accion ?? "probar"), interna ? cuerpo?.origen : "administracion");
   let uid = "";
   if (interna) {
     if (accion !== "importar" && accion !== "envio" && accion !== "refrescar" && accion !== "detalle" && accion !== "buscar" && accion !== "buscar_foto" && accion !== "envio_variantes") return responder({ ok: false, error: "Esta acción no está permitida por la vía interna" }, 403);
@@ -273,6 +275,7 @@ Deno.serve(async (req) => {
       const t = setTimeout(() => control.abort(), 25_000);
       let json: any = {};
       let estado = 0;
+      const inicioLlamada = Date.now();
       try {
         let res: Response;
         if (archivo) {
@@ -295,6 +298,7 @@ Deno.serve(async (req) => {
         llamadas += 1;
       }
       const err = json?.error_response ?? (json?.code && json?.message ? { code: json.code, msg: json.message } : null);
+      registro.anotar({ endpoint: metodo, ok: !err && !json?.texto_no_json, limite: /call.?limit|frequency|too many/i.test(`${err?.code ?? ""} ${err?.msg ?? err?.message ?? ""}`), ms: Date.now() - inicioLlamada });
       if (!err && !json?.texto_no_json) {
         if (ajustes.formatoHora !== formato) await guardarAjustes({ formatoHora: formato });
         return { ok: true, datos: json, mensaje: "", codigo: null };
@@ -329,6 +333,7 @@ Deno.serve(async (req) => {
       const json: any = await res.json().catch(() => ({}));
       llamadas += 1;
       ultimaLlamada = Date.now();
+      registro.anotar({ endpoint: `/rest${ruta}`, ok: Boolean(json?.access_token), ms: 0 });
       if (json?.access_token) return { ok: true, datos: json, mensaje: "" };
       return { ok: false, datos: json, mensaje: String(json?.message ?? json?.msg ?? json?.error_response?.msg ?? "AliExpress no devolvió el token").slice(0, 300) };
     } catch (e) {
@@ -1096,4 +1101,14 @@ Deno.serve(async (req) => {
   }
 
   return responder({ ok: false, error: `Acción desconocida: ${accion}`, ...diagnostico });
+}
+
+/** Entrada: atiende la petición y, al terminar (pase lo que pase), guarda el resumen de llamadas reales al proveedor. */
+Deno.serve(async (req) => {
+  const registro = new RegistroLlamadas("ALIEXPRESS");
+  try {
+    return await atender(req, registro);
+  } finally {
+    await registro.volcar(createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } }));
+  }
 });

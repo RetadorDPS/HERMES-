@@ -22,6 +22,7 @@ import { compararVariantes, vigilarVariantes } from "./cambios.ts";
 import { guardarListado } from "./catalogo-guardar.ts";
 import { envioExactoDeVariante, varianteDe } from "./opciones-envio.ts";
 import { stockPorOrigen } from "./retador-stock.ts";
+import { RegistroLlamadas } from "./registro-llamadas.ts";
 
 const BASE = "https://developers.cjdropshipping.com/api2.0/v1";
 const PROVEEDOR = "CJ_DROPSHIPPING";
@@ -215,7 +216,7 @@ function variantesDeCj(variantesCrudas: any[], invVariantes: any[]) {
 }
 
 
-Deno.serve(async (req) => {
+async function atender(req: Request, registro: RegistroLlamadas): Promise<Response> {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return responder({ ok: false, error: "Usa POST" }, 405);
 
@@ -228,6 +229,7 @@ Deno.serve(async (req) => {
   const cuerpo = await req.json().catch(() => ({}));
   let accion: string = cuerpo?.accion ?? "probar";
   const interna = jwt !== "" && jwt === Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  registro.fijarContexto(accion, interna ? cuerpo?.origen : "administracion");
   if (interna) {
     if (accion !== "importar" && accion !== "envio" && accion !== "refrescar" && accion !== "detalle" && accion !== "buscar" && accion !== "envio_variantes") return responder({ ok: false, error: "Esta acción no está permitida por la vía interna" }, 403);
   } else {
@@ -281,8 +283,12 @@ Deno.serve(async (req) => {
     const control = new AbortController();
     const t = setTimeout(() => control.abort(), 25_000);
     try {
+      const inicioLlamada = Date.now();
       const res = await fetch(url, { ...init, signal: control.signal });
       const json: any = await res.json().catch(() => ({}));
+      const limite = res.status === 429 || /too many|limit/i.test(String(json?.message ?? ""));
+      registro.anotar({ endpoint: url, ok: res.ok && json?.result !== false, limite, ms: Date.now() - inicioLlamada });
+      registro.puntosDeCuenta(json?.pointsInfo);
       return { res, json };
     } finally {
       ultimaLlamada = Date.now();
@@ -830,4 +836,14 @@ Deno.serve(async (req) => {
   }
 
   return responder({ ok: false, error: `Acción desconocida: ${accion}`, ...diagnostico });
+}
+
+/** Entrada: atiende la petición y, al terminar (pase lo que pase), guarda el resumen de llamadas reales al proveedor. */
+Deno.serve(async (req) => {
+  const registro = new RegistroLlamadas("CJ_DROPSHIPPING");
+  try {
+    return await atender(req, registro);
+  } finally {
+    await registro.volcar(createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } }));
+  }
 });
