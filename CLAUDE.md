@@ -1,5 +1,9 @@
 # CLAUDE.md — Hermes (DropshipPilot)
 
+## MISIÓN ACTIVA DE CIERRE DP (orden posterior de Daniel 01/01/2027)
+
+**La pausa de construcción se levanta sólo para DropshipPilot en su rama.** Leer y ejecutar [docs/MISION_CIERRE_DROPSHIPPILOT_2027.md](docs/MISION_CIERRE_DROPSHIPPILOT_2027.md). Leer también la adenda prioritaria [docs/ARQUITECTURA_CATALOGO_IA_Y_LICENCIAS_2027.md](docs/ARQUITECTURA_CATALOGO_IA_Y_LICENCIAS_2027.md) sobre arquitectura común, licencias, fichas precargadas y coste futuro de IA. Completar D0–D5, publicar primer corte de revisión lo antes posible, continuar cortes independientes, aprovechar conector actual DP, dejar relevo único y cerrar sesión con Daniel. Las pausas históricas abajo no impiden desarrollo/pruebas en rama; prohibición de modificar producción, cobros, SQL de escritura, funciones, gastos y transferencias sin autorización concreta se mantiene. No requerir acceso a Retador para acabar tu parte. Ceñirse a contratos y respetar los otros agentes.
+
 ## Revisión después de la auditoría de DropshipPilot — PAUSA SIGUE VIGENTE
 
 Leer primero [docs/REVISION_PRECIOS_Y_CAPACIDAD_2027.md](docs/REVISION_PRECIOS_Y_CAPACIDAD_2027.md), revisión de ChatGPT de B/C/D. Mantener los precios objetivo actuales del estudio, cambiar capacidades objetivo de páginas nuevas y monitor (Premium 100, Gratis permanente sin monitor dedicado), reserva compartida CJ, medir AliExpress y validar avisos. Auditoría DP ya entregada. NO iniciar implementación comercial ni cambios de datos/producción hasta decisión de Daniel. El orden, pruebas y límites se actualizan en ese documento. La instrucción previa sigue vigente donde no contradiga esta actualización.
