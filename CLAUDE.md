@@ -1,5 +1,9 @@
 # CLAUDE.md — Hermes (DropshipPilot)
 
+## REVISIÓN INDEPENDIENTE DE CIERRE (01/01/2027)
+
+Leer [docs/REVISION_PRE_DESPLIEGUE_CHATGPT_2027.md](docs/REVISION_PRE_DESPLIEGUE_CHATGPT_2027.md): dos defectos reproducidos del adaptador de cuota, otros riesgos y salida por fases. No declarar lista toda la rama para producción. Priorizar corte visual seguro y corregir P0/P1 locales antes del relevo. No autoriza producción, borrado, cobros ni gastos.
+
 ## MISIÓN ACTIVA DE CIERRE DP (orden posterior de Daniel 01/01/2027)
 
 **Estado a 01/01/2027: D0–D5 entregados en esta rama** (nada aplicado ni desplegado). Estado y evidencias en [docs/CIERRE_DROPSHIPPILOT_2027.md](docs/CIERRE_DROPSHIPPILOT_2027.md); relevo en [docs/RELEVO_A_RETADOR_2027.md](docs/RELEVO_A_RETADOR_2027.md). Versión publicada: v97.
