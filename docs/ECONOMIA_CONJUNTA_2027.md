@@ -1,4 +1,8 @@
 # RETADOR + DROPSHIPPILOT · revisión conjunta 01/01/2027
+
+
+**ACTUALIZACIÓN tras la auditoría de Claude DP, 01/01/2027:** leer primero [REVISION_PRECIOS_Y_CAPACIDAD_2027.md](REVISION_PRECIOS_Y_CAPACIDAD_2027.md). La auditoría DP ya existe (0 USD de infraestructura hoy, cuota CJ 50k/día confirmada por DP, AliExpress no verificado). Se mantienen precios objetivo, pero cambian las cuotas de páginas y vigilancia (Premium 100, Gratis sin monitor dedicado), presupuesto CJ de uso común y escenarios. Las cifras antiguas de este documento son antecedente y no deben implementarse en contradicción. Esperar decisión de Daniel para construcción y activación; no iniciar cobro.
+
 **Estado: decisión de diseño y simulación económica, no precio vigente ni autorización de construcción/activación.** Daniel pidió detener el arranque de Claude B hasta aclarar la economía de ambas aplicaciones; no ejecutar SQL, desplegar, cobrar, comprar datos ni hacer campaña. Prioridad de la siguiente sesión autorizada: auditoría de solo lectura por alguien con acceso a DropshipPilot. Este documento sustituye los conjuntos 24,99/59,99, el mantenimiento de los precios 19/49 y los límites de biblioteca de la propuesta anterior. Las decisiones de Retador no contradichas se conservan.
 
 ## 1. Evidencia y límites de acceso

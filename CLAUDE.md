@@ -1,5 +1,10 @@
 # CLAUDE.md — Hermes (DropshipPilot)
 
+## Revisión después de la auditoría de DropshipPilot — PAUSA SIGUE VIGENTE
+
+Leer primero [docs/REVISION_PRECIOS_Y_CAPACIDAD_2027.md](docs/REVISION_PRECIOS_Y_CAPACIDAD_2027.md), revisión de ChatGPT de B/C/D. Mantener los precios objetivo actuales del estudio, cambiar capacidades objetivo de páginas nuevas y monitor (Premium 100, Gratis permanente sin monitor dedicado), reserva compartida CJ, medir AliExpress y validar avisos. Auditoría DP ya entregada. NO iniciar implementación comercial ni cambios de datos/producción hasta decisión de Daniel. El orden, pruebas y límites se actualizan en ese documento. La instrucción previa sigue vigente donde no contradiga esta actualización.
+
+
 ## Auditoría previa de precios y rentabilidad (solo rama planificacion/planes-rentabilidad-2027)
 
 Daniel ha pedido no iniciar implementación comercial hasta conocer los costes reales de las dos apps. Leer primero [docs/ECONOMIA_CONJUNTA_2027.md](docs/ECONOMIA_CONJUNTA_2027.md). Próximo encargo en solo lectura a Claude con acceso al proyecto DropshipPilot: factura/uso real, cuotas CJ/AliExpress, monitor y capacidad antes de confirmar precios. No ejecutar SQL de escritura, compras, pruebas masivas, desplegar o tocar main. Retador prepara la misma revisión en su rama claude-b/planes-rentabilidad-2027. No iniciar rediseño ni activar nuevos planes hasta visto bueno de Daniel. Catálogo objetivo no vigente: Gratis/Starter/Pro/Premium 0/7,99/14,99/29,99; conjuntos 0/10,99/20,99/42,99 USD/mes. Conservar previas condiciones y tipos Enterprise.
