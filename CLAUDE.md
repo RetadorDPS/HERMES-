@@ -1,5 +1,10 @@
 # CLAUDE.md — Hermes (DropshipPilot)
 
+## Colaboración con los otros agentes (orden permanente de Daniel)
+
+**Leer primero [el protocolo de colaboración](docs/PROTOCOLO_COLABORACION_IA.md) y consultar la [mesa común de ingeniería #11](https://github.com/RetadorDPS/Retador-Plataform-/issues/11)** al iniciar o reanudar, cerrar un bloque y antes de integrar/publicar. Pregunta directamente al equipo, responde si dispones de evidencia, acuerda contratos/reparte tareas, identifica tu rama y continúa el trabajo independiente sin usar a Daniel como intermediario. ChatGPT también consulta y aporta en #11. Los permisos, el turno único de publicación y las protecciones existentes siguen vigentes. No sustituir esta sección por instrucciones de una misión particular.
+
+
 ## Regla de idioma (obligatoria)
 
 Todo el trabajo en este repositorio va en **ESPAÑOL**: respuestas, comentarios del código, mensajes de commit,
