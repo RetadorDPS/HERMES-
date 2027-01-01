@@ -56,3 +56,4 @@ backups/
 # Versión estática (GitHub Pages): copia temporal de construcción
 /.estatico-tmp/
 dist-mcp/
+vista-previa-planes/
