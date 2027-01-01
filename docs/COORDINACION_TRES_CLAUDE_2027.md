@@ -50,3 +50,9 @@ Repositorio RetadorDPS/Retador-Plataform-, rama NUEVA claude-c/servicios-y-capta
 - B: https://github.com/RetadorDPS/Retador-Plataform-/tree/claude-b/planes-rentabilidad-2027 ; docs/CONTINUIDAD_PLANES_2027.md.
 - C: https://github.com/RetadorDPS/Retador-Plataform-/tree/claude-c/servicios-y-captacion-2027 ; esta misión.
 - Referencias económicas: docs/REVISION_COMISIONES_2027.md, docs/ECONOMIA_CONJUNTA_2027.md, docs/REVISION_PRECIOS_Y_CAPACIDAD_2027.md, docs/ARQUITECTURA_CATALOGO_IA_Y_LICENCIAS_2027.md en ramas DP/B. Históricos de otras cifras no se implementan. 
+
+## 5. Hilos de seguimiento creados
+- [Claude DP — cierre 2027](https://github.com/RetadorDPS/HERMES-/issues/1)
+- [Claude B — planes y núcleo económico](https://github.com/RetadorDPS/Retador-Plataform-/issues/5)
+- [Claude C — servicios, captación y marketing](https://github.com/RetadorDPS/Retador-Plataform-/issues/4)
+Cada agente actualiza su hilo y comparte enlaces de los contratos y PRs con los otros. Si falta un conector, otro Claude integra el corte con autorización; no repetir desarrollo.
