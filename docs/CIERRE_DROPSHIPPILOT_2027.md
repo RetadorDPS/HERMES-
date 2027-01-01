@@ -15,7 +15,7 @@ inicial, en la que los seis hitos estaban «Pendiente». No registra estimacione
 
 | Bloque | Estado | Commit | Resultado |
 |---|---|---|---|
-| **DP1** página de planes | PUBLICADA (v98) | `d24ab48` en `main` | Todo visible, sin «Ver más» ni desplegables. Comisión 20/15/12/10 % junto a lo que conserva el vendedor. 48 estados revisados en navegador, 0 fallos. Publicación y comprobaciones de GitHub correctas |
+| **DP1** página de planes | PUBLICADA (v98) | `d24ab48` en `main` | Todo visible, sin «Ver más» ni desplegables. Comisión 20/15/12/10 % junto a lo que conserva el vendedor. 48 estados revisados en la dirección real publicada, 0 fallos. Publicación y comprobaciones de GitHub correctas |
 | **DP2** medición de proveedores | DESPLEGADA | `e748dafb` en `main` | Migración `20270101143938`, `cj-catalogo` v21 y `ali-catalogo` v30. Permisos comprobados en la base real. Primeras filas: ver el avance |
 | **DP3** contrato y cierre | TERMINADO | rama | Contrato del plan conjunto con 13 casos compartidos; corregido que un nombre de plan desconocido bajase a Prueba; contrato de cuota con sus seis operaciones; la comisión sale siempre de Retador (con prueba) |
 
@@ -97,8 +97,6 @@ estática se construye bien (`RUTA_BASE=/HERMES- node scripts/estatico/construir
 
 ## Lo que NO se ha verificado
 
-- La página publicada, abierta desde esta sesión: la red de la sesión no permite `retadordps.github.io`. Se probó la misma construcción en local
-  y GitHub confirma la publicación.
 - Las pantallas de la rama con sesión real («Tu consumo», «Consumo y capacidad», planes en Facturación): no están publicadas.
 - El panel de Administración con la acción nueva. «Tu consumo» sí usa la acción ya desplegada, pero no se ha visto con sesión real.
 - La cuota compartida contra una autoridad real: Retador aún no la tiene.

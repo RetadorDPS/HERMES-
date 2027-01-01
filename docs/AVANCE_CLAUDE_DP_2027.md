@@ -56,4 +56,6 @@ Una entrada por entrega, la más reciente arriba. Misión: [COORDINACION_TRES_CL
 - **Pruebas antes de publicar:** 69 de 69 en `main`; tipos limpios; construcción igual que GitHub. En navegador, 48 estados (360, 390, 412 y
   1366 px × claro y oscuro × 3 selectores × mensual y anual): 0 fallos de precio, capacidad, comisión, desbordes, textos ocultos o botones
   de pago. Capturas en `docs/capturas/planes-2027/`.
+- **Comprobada en la dirección REAL** (01/01/2027, tras publicarse): los mismos 48 estados, 0 fallos; la portada dice v98 y catálogo, entrada, «Elige
+  tu plan» y Facturación responden bien. Las capturas son de la página real.
 - **Marcha atrás:** `git revert d24ab48` en `main`.
