@@ -1,4 +1,6 @@
-# Planes y precios — estudio y decisión (4/11/2026)
+# Planes y precios — estudio y decisión histórica (4/11/2026)
+
+**Sustituido para nuevas decisiones por [ECONOMIA_CONJUNTA_2027.md](ECONOMIA_CONJUNTA_2027.md).** Este documento conserva el estado anterior, no implementar sus precios como nuevos. Auditoría real pendiente.
 
 Todo en USD (como Retador). Anual = 10 mensualidades («2 meses gratis»). La fuente de los números que enseña la app es `src/lib/planes-catalogo.ts`.
 
