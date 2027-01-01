@@ -167,6 +167,24 @@ Los cálculos del apartado 5 usan supuestos que se dicen en cada caso.
 
 ### 3.1 CJ Dropshipping
 
+**Consulta oficial de la cuenta desde DropshipPilot (`/setting/get`, 01/01/2027 06:37 UTC, una sola llamada con permiso de Daniel)
+[MEDIDO]:** se hizo con una función temporal que reutilizó el permiso de acceso ya guardado (no se pidió otro) y que quedó desactivada
+al terminar (ahora responde 401).
+
+| Dato | Valor | Qué significa |
+|---|---|---|
+| `pointsInfo` | total **50.000**, usados hoy **20**, restantes 50.000 | Cupo diario confirmado. Los 20 puntos son las 2 llamadas de DropshipPilot de hoy: Retador todavía no había llamado a CJ hoy |
+| `qpsLimit` | **100** | Límite por segundo de la cuenta. Aun así, CJ pone como mucho 10 por segundo por dirección (página pública) y DropshipPilot llama de una en una |
+| `quotaLimits` | 1.000 en cada una de las 103 direcciones de la API, `quotaType` 0, **usadas: 0 en todas** | Parecen los contadores del sistema antiguo (antes de los puntos): marcan 0 incluso en las que se usan cada día. Manda el cupo de puntos [interpretación] |
+| `callback` (avisos de CJ) | producto, existencias, pedido y logística: **todos APAGADOS** (`CANCEL`) | **CJ puede avisar solo** de cambios de producto y existencias. Hoy se pregunta producto a producto (apartado 4.3, punto 11) |
+| `isSandbox` | false | Cuenta real |
+| Cuenta | `openId` con huella SHA-256 `2f4e9776629d9676` (primeros 16 caracteres) | Sirve para comparar con la cuenta que usa Retador sin enseñar el número |
+
+**¿Es la misma cuenta que la de Retador?** Sigue sin la prueba directa. Hoy el contador de CJ solo tenía los 20 puntos de DropshipPilot,
+porque Retador no había llamado todavía. Para cerrarlo, el Claude de Retador hace una llamada a `/setting/get` y compara la huella
+SHA-256 de su `openId`. Basta también con que la siguiente fila de su `cj_quota_log` de hoy marque en «usados hoy» más de lo que gastó
+el propio Retador.
+
 **Cuota [PÚBLICO y MEDIDO]:**
 
 - CJ reparte **puntos al día por cuenta**: una base de **50.000 puntos** más 100 puntos por cada dólar gastado recientemente en pedidos.
@@ -185,12 +203,10 @@ Los cálculos del apartado 5 usan supuestos que se dicen en cada caso.
 | `/logistic/freightCalculate` (envío) | **10** (mediana medida 10 en 595 filas) |
 | Opiniones, categorías, `variant/query` por producto | no salen en la tabla pública (la tabla dice que lo que no sale no gasta) [NO VERIFICADO] |
 
-**Velocidad (llamadas por segundo):**
+**Velocidad (llamadas por segundo):** la cuenta tiene `qpsLimit` **100** [MEDIDO, ver arriba].
 
 - La documentación de autenticación dice 1 por segundo. La página de límites dice que CJ puede ajustarlo y que son como mucho 10 por
   segundo por dirección [PÚBLICO].
-- **El valor real de la cuenta (`qpsLimit`) no se ha leído** [NO VERIFICADO]. Sale de `/setting/get`, y DropshipPilot no tiene esa
-  acción: añadirla sería desplegar, y no se ha hecho.
 - DropshipPilot ya llama siempre **de una en una** (un solo turno por proveedor) [CÓDIGO].
 
 **¿Comparten cuota Retador y DropshipPilot?**
@@ -296,6 +312,7 @@ a pedir mientras esté al día [CÓDIGO].
 | 6 | El freno propio de CJ (3.000 llamadas al día) no descuenta a Retador | [CÓDIGO] | Tope compartido: reservar puntos para Retador, pedidos y urgencias | evita cortes |
 | 7 | Cada foto es una llamada a una función y gasta transferencia | [CÓDIGO] | Caché de red delante o miniaturas ya reducidas | sin medir |
 | 9 | Historial de tareas automáticas sin borrar | 12,3 MB, el 27 % de la base [MEDIDO] | Borrar lo de más de 7 días cada semana (`cron.job_run_details`) | ~12 MB |
+| 11 | Se pregunta a CJ producto a producto cada 24 h o cada 6 h aunque CJ puede avisar de los cambios | avisos de producto y existencias APAGADOS en la cuenta [MEDIDO con `/setting/get`] | Suscribirse a los avisos de CJ (`/webhook/product/subscribe`) y dejar la revisión periódica como seguridad, más espaciada | gran parte de la vigilancia de CJ [ESTIMADO; comprobar si los avisos cubren precio y existencias por variante] |
 | 10 | No se sabe QUÉ gastó las llamadas a un proveedor | pico de ~9.600 llamadas a AliExpress del 21 al 25/12 sin rastro [MEDIDO] | Guardar en `UsoProveedorDia` (o una tabla hermana) la acción y la función que llama | permite controlar la cuota |
 | 8 | Respuestas crudas completas dentro de las fichas | ~22 KB por ficha [MEDIDO: 4,7 MB / 213] | Guardar solo los campos que se usan; el resto, solo el tiempo justo | la mayor parte de esos 4,7 MB |
 
@@ -425,8 +442,8 @@ periódica (ya lo proponía el documento) y Premium ofrece menos páginas.
 ## 6. Qué falta para cerrar los números (en orden, nada se compra ni se prueba en masa)
 
 1. ~~Acceso a la base de DropshipPilot~~ **hecho** (segunda pasada, 01/01/2027).
-2. **CJ, una llamada desde cada app** a `/setting/get`: el `qpsLimit`, los `quotaLimits` y el identificador de la cuenta, para
-   confirmar que es la misma. En DropshipPilot hace falta añadir esa acción y desplegarla, **con permiso de Daniel**.
+2. ~~CJ desde DropshipPilot~~ **hecho** (apartado 3.1): 50.000 puntos al día y `qpsLimit` 100. **Falta la misma llamada desde Retador**
+   para comparar la huella de la cuenta (`2f4e9776629d9676`).
 3. **AliExpress:** Daniel mira en open.aliexpress.com el cupo diario y por segundo de la app y de cada método que se usa: `product.get`,
    `freight.query`, `text.search` e `image.search`. Hoy solo se sabe que es de al menos 2.286 llamadas al día.
 4. **Pico del 21–25/12 en AliExpress:** saber qué fue. Si Daniel recuerda qué hizo esos días (búsquedas largas, descargas en
