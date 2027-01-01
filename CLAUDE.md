@@ -1,5 +1,9 @@
 # CLAUDE.md — Hermes (DropshipPilot)
 
+## ORDEN FINAL DE PUBLICACIÓN (autorizada por Daniel, 01/01/2027)
+
+**Ejecutar ahora** [docs/ORDEN_FINAL_PUBLICACION_DP_2027.md](docs/ORDEN_FINAL_PUBLICACION_DP_2027.md): no ocultar beneficios (fuera «Ver más»), destacar el porcentaje que conserva el vendedor con base correcta, publicar v98 visual aislada (A2), activar telemetría A3/A4 y A6 sólo si necesaria para su origen. Es autorización expresa y acotada; prevalece ante las pausas de esos actos. Mantener cobros, derechos, resto de SQL y cambios de producción no indicados bloqueados. Terminar ronda, entregar enlace y relevo.
+
 ## REVISIÓN INDEPENDIENTE DE CIERRE (01/01/2027)
 
 Leer [docs/REVISION_PRE_DESPLIEGUE_CHATGPT_2027.md](docs/REVISION_PRE_DESPLIEGUE_CHATGPT_2027.md): dos defectos reproducidos del adaptador de cuota, otros riesgos y salida por fases. No declarar lista toda la rama para producción. Priorizar corte visual seguro y corregir P0/P1 locales antes del relevo. No autoriza producción, borrado, cobros ni gastos.
