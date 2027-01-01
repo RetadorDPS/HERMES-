@@ -1,5 +1,10 @@
 # Relevo de DropshipPilot a Retador (2027)
 
+**APROBACIÓN VIGENTE DE DANIEL (01/01/2027).** Leer y ejecutar [COORDINACION_TRES_CLAUDE_2027.md](COORDINACION_TRES_CLAUDE_2027.md). Daniel aprueba la construcción y el cierre en paralelo: 20/15/12/10% de comisión importados sobre margen contractual (80/85/88/90% retenido), 0% venta propia directa, piloto voluntario 3% de propios atribuibles y 10% primera cita elegible captada. Sustituye porcentajes y pausas comerciales antiguas de este documento. Oferta y procesos aún no activos; respetar permisos específicos y pruebas. No activar cobros ni cambiar los contratos actuales. DP publica corte A2 y medición A3/A4/A6 condicionada; B y C trabajan en Retador en ramas propias, sin esperar al conector.
+
+DP debe actualizar este relevo tras ejecutar los cortes autorizados, con versión y evidencia reales. El listado histórico de cinco operaciones se actualiza a seis incluida resolverIncierta según contrato vigente.
+
+
 Fecha: 01/01/2027. Sirve para desconectar el conector de DropshipPilot (DP), conectar el de Retador y seguir allí sin perder nada.
 Todo lo que hace falta está en el repositorio `RetadorDPS/HERMES-`, rama `planificacion/planes-rentabilidad-2027`: no hace falta
 volver a conectar DP para leer nada de esto.
