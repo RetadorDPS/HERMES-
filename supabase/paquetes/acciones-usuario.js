@@ -368,6 +368,61 @@ Deno.serve(async (req) => {
     }
     return responder({ ok: true, plan: cap.plan ?? yo.plan, version: cap.version ?? "legado", ilimitado: sinLimite, limites: detalle, capacidad: cap });
   }
+  if (accion === "consumo_admin") {
+    if (!esAdmin) return responder({ ok: false, codigo: "permiso", error: "Solo el administrador puede ver el consumo de la plataforma" }, 403);
+    const hoy = /* @__PURE__ */ new Date();
+    const hace = (d) => new Date(hoy.getTime() - d * 864e5).toISOString().slice(0, 10);
+    const [prov, reg, cuenta, usuarios, sinLim, usos, publicados, vigilados, avisos] = await Promise.all([
+      servicio.from("UsoProveedorDia").select("proveedor,dia,llamadas,rechazos,tope").gte("dia", hace(30)).order("dia"),
+      servicio.from("LlamadaProveedorDia").select("proveedor,origen,endpoint,resultado,llamadas,puntos").gte("dia", hace(7)),
+      servicio.from("CuentaProveedorEstado").select("proveedor,total_dia,usados_hoy,visto_en").eq("proveedor", "CJ_DROPSHIPPING").maybeSingle(),
+      servicio.from("User").select("plan,planVersion").limit(1e4).then((r) => r.error ? servicio.from("User").select("plan").limit(1e4) : r),
+      servicio.from("UsuarioSinLimite").select("userId", { count: "exact", head: true }),
+      servicio.from("UsoCuota").select("tipo,usado").eq("clave", `M:${hoy.toISOString().slice(0, 7)}`).limit(5e4),
+      servicio.from("Product").select("id", { count: "exact", head: true }).not("storeProductId", "is", null),
+      servicio.from("Product").select("id", { count: "exact", head: true }).eq("isMonitored", true).in("status", ["ACTIVE", "OUT_OF_STOCK", "PAUSED"]),
+      servicio.from("AvisoRetador").select("tipo,error,procesadoEn").gte("recibidoEn", new Date(hoy.getTime() - 30 * 864e5).toISOString()).limit(1e4)
+    ]);
+    const contar = (filas, clave, suma = () => 1) => {
+      const m = /* @__PURE__ */ new Map();
+      for (const f of filas) m.set(clave(f), (m.get(clave(f)) ?? 0) + suma(f));
+      return m;
+    };
+    const registro = reg.error ? null : (() => {
+      const m = /* @__PURE__ */ new Map();
+      for (const f of reg.data ?? []) {
+        const k = `${f.proveedor}|${f.origen}|${f.endpoint}`;
+        const x = m.get(k) ?? { proveedor: f.proveedor, origen: f.origen, endpoint: f.endpoint, llamadas: 0, puntos: f.puntos === null ? null : 0, errores: 0 };
+        x.llamadas += Number(f.llamadas ?? 0);
+        if (x.puntos !== null) x.puntos += Number(f.puntos ?? 0);
+        if (f.resultado !== "ok") x.errores += Number(f.llamadas ?? 0);
+        m.set(k, x);
+      }
+      return [...m.values()].sort((a, b) => b.llamadas - a.llamadas).slice(0, 40);
+    })();
+    const porPlan = contar(usuarios.data ?? [], (u) => `${u.plan}|${u.planVersion ?? "legado"}`);
+    const porAviso = /* @__PURE__ */ new Map();
+    for (const a of avisos.data ?? []) {
+      const x = porAviso.get(a.tipo) ?? { tipo: a.tipo, total: 0, conError: 0, sinProcesar: 0 };
+      x.total += 1;
+      if (a.error) x.conError += 1;
+      if (!a.procesadoEn) x.sinProcesar += 1;
+      porAviso.set(a.tipo, x);
+    }
+    const c = cuenta.error ? null : cuenta.data;
+    return responder({
+      ok: true,
+      generadoEn: hoy.toISOString(),
+      proveedores: prov.data ?? [],
+      registro,
+      cuentaCj: c ? { usadosHoy: c.usados_hoy, totalDia: c.total_dia, vistoEn: c.visto_en } : null,
+      cuentasPorPlan: [...porPlan.entries()].map(([k, cuentas]) => ({ plan: k.split("|")[0], version: k.split("|")[1], cuentas })),
+      sinLimite: sinLim.count ?? 0,
+      usoMes: [...contar(usos.data ?? [], (u) => u.tipo, (u) => Number(u.usado ?? 0)).entries()].map(([tipo2, usado]) => ({ tipo: tipo2, usado })),
+      productos: { publicados: publicados.count ?? 0, vigilados: vigilados.count ?? 0 },
+      avisos: [...porAviso.values()]
+    });
+  }
   if (accion === "elegir_plan") {
     if (String(cuerpo?.plan ?? "") !== "TRIAL") return responder({ ok: false, codigo: "plan_no_disponible", error: "Ese plan se contrata en Retador y se aplica aquí al vincular tu cuenta. Elige el plan Gratis para entrar ahora." });
     await servicio.from("User").update({ planElegidoEn: (/* @__PURE__ */ new Date()).toISOString() }).eq("id", uid).is("planElegidoEn", null);

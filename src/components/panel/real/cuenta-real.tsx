@@ -15,6 +15,7 @@ import { estadoPlan } from '@/lib/real/plan';
 import { obtenerTiendaRetador } from '@/lib/real/retador';
 import { PantallaReal, useCarga } from './comun';
 import { ProveedoresAdmin } from './proveedores-admin';
+import { ConsumoAdminReal } from '@/components/consumo/consumo-admin';
 
 const ALERTAS: { clave: keyof Perfil['alertas']; titulo: string; texto: string }[] = [
   { clave: 'sync', titulo: 'Fallos al actualizar tu tienda', texto: 'Un producto no se pudo actualizar en tu tienda tras varios intentos.' },
@@ -174,6 +175,7 @@ export function AdminReal() {
         </Alert>
       ) : (
         <div className="space-y-3">
+        <ConsumoAdminReal />
         <ProveedoresAdmin />
         <Card>
           <CardHeader>

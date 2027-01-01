@@ -11,6 +11,7 @@ import { planFor } from '@/lib/plans';
 import { Planes2027 } from '@/components/planes/planes-2027';
 import { estadoPlan } from '@/lib/real/plan';
 import { PantallaReal, useCarga } from './comun';
+import { TuConsumo } from '@/components/consumo/tu-consumo';
 
 export function FacturacionReal() {
   const { datos, error, cargando, recargar } = useCarga(async () => {
@@ -35,6 +36,7 @@ export function FacturacionReal() {
               </CardDescription>
             </CardHeader>
           </Card>
+          <TuConsumo />
           <Planes2027 modo="facturacion" planServidor={plan.tier} productoInicial={datos.vieneDeRetador ? 'ambas' : 'dropshippilot'} />
         </div>
       )}

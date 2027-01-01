@@ -191,6 +191,66 @@ Deno.serve(async (req) => {
     return responder({ ok: true, plan: cap.plan ?? yo.plan, version: cap.version ?? "legado", ilimitado: sinLimite, limites: detalle, capacidad: cap });
   }
 
+  /* ───────── consumo_admin (D4 2027): consumo y capacidad de toda la plataforma, SOLO el administrador ─────────
+   * Solo recuentos: nada de correos, costes del proveedor, claves ni textos de búsqueda. Las tablas del registro físico
+   * (`LlamadaProveedorDia`, `CuentaProveedorEstado`) y la versión de la oferta (`User.planVersion`) son propuestas: si no existen
+   * todavía en la base, esa parte llega vacía (null) y el panel lo dice. */
+  if (accion === "consumo_admin") {
+    if (!esAdmin) return responder({ ok: false, codigo: "permiso", error: "Solo el administrador puede ver el consumo de la plataforma" }, 403);
+    const hoy = new Date();
+    const hace = (d: number) => new Date(hoy.getTime() - d * 86_400_000).toISOString().slice(0, 10);
+    const [prov, reg, cuenta, usuarios, sinLim, usos, publicados, vigilados, avisos] = await Promise.all([
+      servicio.from("UsoProveedorDia").select("proveedor,dia,llamadas,rechazos,tope").gte("dia", hace(30)).order("dia"),
+      servicio.from("LlamadaProveedorDia").select("proveedor,origen,endpoint,resultado,llamadas,puntos").gte("dia", hace(7)),
+      servicio.from("CuentaProveedorEstado").select("proveedor,total_dia,usados_hoy,visto_en").eq("proveedor", "CJ_DROPSHIPPING").maybeSingle(),
+      servicio.from("User").select("plan,planVersion").limit(10_000).then((r: any) => (r.error ? servicio.from("User").select("plan").limit(10_000) : r)),
+      servicio.from("UsuarioSinLimite").select("userId", { count: "exact", head: true }),
+      servicio.from("UsoCuota").select("tipo,usado").eq("clave", `M:${hoy.toISOString().slice(0, 7)}`).limit(50_000),
+      servicio.from("Product").select("id", { count: "exact", head: true }).not("storeProductId", "is", null),
+      servicio.from("Product").select("id", { count: "exact", head: true }).eq("isMonitored", true).in("status", ["ACTIVE", "OUT_OF_STOCK", "PAUSED"]),
+      servicio.from("AvisoRetador").select("tipo,error,procesadoEn").gte("recibidoEn", new Date(hoy.getTime() - 30 * 86_400_000).toISOString()).limit(10_000),
+    ]);
+    const contar = <T,>(filas: T[], clave: (f: T) => string, suma: (f: T) => number = () => 1) => {
+      const m = new Map<string, number>();
+      for (const f of filas) m.set(clave(f), (m.get(clave(f)) ?? 0) + suma(f));
+      return m;
+    };
+    const registro = reg.error ? null : (() => {
+      const m = new Map<string, { proveedor: string; origen: string; endpoint: string; llamadas: number; puntos: number | null; errores: number }>();
+      for (const f of (reg.data ?? []) as any[]) {
+        const k = `${f.proveedor}|${f.origen}|${f.endpoint}`;
+        const x = m.get(k) ?? { proveedor: f.proveedor, origen: f.origen, endpoint: f.endpoint, llamadas: 0, puntos: f.puntos === null ? null : 0, errores: 0 };
+        x.llamadas += Number(f.llamadas ?? 0);
+        if (x.puntos !== null) x.puntos += Number(f.puntos ?? 0);
+        if (f.resultado !== "ok") x.errores += Number(f.llamadas ?? 0);
+        m.set(k, x);
+      }
+      return [...m.values()].sort((a, b) => b.llamadas - a.llamadas).slice(0, 40);
+    })();
+    const porPlan = contar((usuarios.data ?? []) as any[], (u) => `${u.plan}|${u.planVersion ?? "legado"}`);
+    const porAviso = new Map<string, { tipo: string; total: number; conError: number; sinProcesar: number }>();
+    for (const a of (avisos.data ?? []) as any[]) {
+      const x = porAviso.get(a.tipo) ?? { tipo: a.tipo, total: 0, conError: 0, sinProcesar: 0 };
+      x.total += 1;
+      if (a.error) x.conError += 1;
+      if (!a.procesadoEn) x.sinProcesar += 1;
+      porAviso.set(a.tipo, x);
+    }
+    const c: any = cuenta.error ? null : cuenta.data;
+    return responder({
+      ok: true,
+      generadoEn: hoy.toISOString(),
+      proveedores: prov.data ?? [],
+      registro,
+      cuentaCj: c ? { usadosHoy: c.usados_hoy, totalDia: c.total_dia, vistoEn: c.visto_en } : null,
+      cuentasPorPlan: [...porPlan.entries()].map(([k, cuentas]) => ({ plan: k.split("|")[0], version: k.split("|")[1], cuentas })),
+      sinLimite: sinLim.count ?? 0,
+      usoMes: [...contar((usos.data ?? []) as any[], (u) => u.tipo, (u) => Number(u.usado ?? 0)).entries()].map(([tipo, usado]) => ({ tipo, usado })),
+      productos: { publicados: publicados.count ?? 0, vigilados: vigilados.count ?? 0 },
+      avisos: [...porAviso.values()],
+    });
+  }
+
   /* ───────── elegir_plan: paso obligatorio al registrarse. Hoy solo se puede elegir el plan Gratis (Prueba); Pro y Premium se contratan en Retador (plan conjunto) ───────── */
   if (accion === "elegir_plan") {
     if (String(cuerpo?.plan ?? "") !== "TRIAL") return responder({ ok: false, codigo: "plan_no_disponible", error: "Ese plan se contrata en Retador y se aplica aquí al vincular tu cuenta. Elige el plan Gratis para entrar ahora." });
