@@ -3,6 +3,10 @@
 Estado: **PROPUESTA (D2 de la misión de cierre)**. No hay nada activado ni desplegado. Lo único que Retador tiene que construir está
 en el apartado 6. Fecha: 01/01/2027.
 
+## Actualización después de R1 (01/01/2027)
+
+Los tipos y pruebas de `_compartido/cuota-compartida.ts` del commit c661ac4827951649b1a27b5101be96b7707a028f prevalecen frente al esquema histórico de abajo. Ahora son **seis operaciones**: `reservar` devuelve estado nueva/en_curso/confirmada/incierta, posible resultado autorizado e idempotencia; `confirmar` admite resultado opcional; se añade `resolverIncierta(reserva, seLlamo, puntosReales)`. `estado` incluye inciertas. Caducar sin confirmación no libera lo reservado: se conserva como gasto incierto y se reconcilia; no se repite una operación hasta saber qué pasó. Modo activo y autoridad nula o caída: 0 llamadas. La autoridad de producción deberá autenticar actor/app, enlazar clave a hash privado de toda petición y autorización, no almacenar o compartir respuesta de proveedor sin permiso, y devolver alternativa segura si no puede reproducir resultado. Retador debe pasar las 14 pruebas actuales, además de pruebas persistentes y de aislamiento. La integración física aún no existe. ChatGPT ejecutó las 14 de cuota con mock local y todas pasaron. No se autoriza despliegue.
+
 ## 1. Por qué
 
 - CJ da **50.000 puntos al día por cuenta**. Es un dato real, pedido a CJ con permiso de Daniel el 01/01/2027 (`/setting/get`:
