@@ -5,7 +5,7 @@
  *  · Oferta 2027 (PROPUESTA, solo si Retador la anuncia en `dropship-config` con `vendedor.oferta_version = "2027-01"`): el MISMO
  *    nombre en las dos apps (Gratis → Gratis, Starter → Starter, Pro → Pro, Premium → Premium) y versión de límites '2027-01'.
  *    Gratis se guarda como TRIAL (la base lo lee como GRATIS en la versión 2027: así no depende del valor nuevo del tipo).
- *  · Un plan que Retador no nombre de forma conocida no cambia nada (nunca se adivina).
+ *  · Un plan que Retador no nombre de forma conocida no cambia nada (nunca se adivina). Ver `decidirPlanConjunto`.
  *  · A medida (ENTERPRISE) es un contrato propio: el plan conjunto nunca lo baja ni lo convierte.
  */
 export type VersionOferta = 'legado' | '2027-01';
@@ -32,4 +32,32 @@ export function planDesdeRetador(vendedor: { plan?: unknown; plan_conjunto?: unk
 export function sePuedeAplicar(actual: { plan?: string | null; planOrigen?: string | null }): boolean {
   if (actual.plan === 'ENTERPRISE') return false;
   return actual.planOrigen === 'RETADOR' || actual.plan === 'TRIAL' || actual.plan === 'GRATIS';
+}
+
+export type DecisionPlan =
+  | { accion: 'aplicar'; plan: PlanConjunto['plan']; version: VersionOferta }
+  | { accion: 'volver_a_gratis' }
+  | { accion: 'nada'; motivo: 'sin_cambios' | 'plan_propio' | 'nombre_desconocido' | 'version_desconocida' | 'version_anterior' };
+
+/**
+ * Qué hacer con la cuenta cuando Retador manda su configuración. Casos compartidos con Retador: `docs/contratos/plan-conjunto-2027.json`.
+ *  · Solo se vuelve al plan gratuito cuando Retador dice que YA NO hay plan conjunto (o se desvincula la tienda).
+ *  · Con plan conjunto pero un nombre o una versión que no se conocen, NO se toca nada: un anuncio adelantado o mal escrito no puede
+ *    dejar a un cliente de pago en el plan gratuito. (Hasta el 01/01/2027 sí lo hacía.)
+ *  · Una cuenta que ya está en la oferta 2027 no se vuelve a leer con el mapa antiguo («pro» daría STARTER): se queda como está.
+ */
+export function decidirPlanConjunto(
+  actual: { plan?: string | null; planOrigen?: string | null; planVersion?: string | null },
+  vendedor: { plan?: unknown; plan_conjunto?: unknown; oferta_version?: unknown } | null | undefined,
+): DecisionPlan {
+  if (!vendedor || vendedor.plan_conjunto !== true) return actual.planOrigen === 'RETADOR' ? { accion: 'volver_a_gratis' } : { accion: 'nada', motivo: 'sin_cambios' };
+  const anunciada = vendedor.oferta_version;
+  if (anunciada !== undefined && anunciada !== null && anunciada !== '2027-01' && anunciada !== 'legado') return { accion: 'nada', motivo: 'version_desconocida' };
+  const nuevo = planDesdeRetador(vendedor);
+  if (!nuevo) return { accion: 'nada', motivo: 'nombre_desconocido' };
+  if (!sePuedeAplicar(actual)) return { accion: 'nada', motivo: 'plan_propio' };
+  const version = actual.planVersion ?? 'legado';
+  if (version !== 'legado' && nuevo.version === 'legado') return { accion: 'nada', motivo: 'version_anterior' };
+  if (actual.planOrigen === 'RETADOR' && actual.plan === nuevo.plan && version === nuevo.version) return { accion: 'nada', motivo: 'sin_cambios' };
+  return { accion: 'aplicar', ...nuevo };
 }

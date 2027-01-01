@@ -1,11 +1,9 @@
 # Contrato: cuota COMPARTIDA de proveedores (Retador + DropshipPilot)
 
-Estado: **PROPUESTA (D2 de la misión de cierre)**. No hay nada activado ni desplegado. Lo único que Retador tiene que construir está
-en el apartado 6. Fecha: 01/01/2027.
+Estado (01/01/2027):
 
-## Actualización después de R1 (01/01/2027)
-
-Los tipos y pruebas de `_compartido/cuota-compartida.ts` del commit c661ac4827951649b1a27b5101be96b7707a028f prevalecen frente al esquema histórico de abajo. Ahora son **seis operaciones**: `reservar` devuelve estado nueva/en_curso/confirmada/incierta, posible resultado autorizado e idempotencia; `confirmar` admite resultado opcional; se añade `resolverIncierta(reserva, seLlamo, puntosReales)`. `estado` incluye inciertas. Caducar sin confirmación no libera lo reservado: se conserva como gasto incierto y se reconcilia; no se repite una operación hasta saber qué pasó. Modo activo y autoridad nula o caída: 0 llamadas. La autoridad de producción deberá autenticar actor/app, enlazar clave a hash privado de toda petición y autorización, no almacenar o compartir respuesta de proveedor sin permiso, y devolver alternativa segura si no puede reproducir resultado. Retador debe pasar las 14 pruebas actuales, además de pruebas persistentes y de aislamiento. La integración física aún no existe. ChatGPT ejecutó las 14 de cuota con mock local y todas pasaron. No se autoriza despliegue.
+- **Cuota compartida: PROPUESTA.** No está conectada ni activada. Lo que Retador tiene que construir está en el apartado 6.
+- **Medición de DropshipPilot (apartado 5): DESPLEGADA** el 01/01/2027. Solo mide; no reserva ni limita nada.
 
 ## 1. Por qué
 
@@ -42,27 +40,31 @@ El presupuesto se reinicia cada día UTC y **no se acumula**.
 
 ## 3. Operaciones
 
-La autoridad vive en **un solo sitio**: se propone Retador Core, porque ya es dueño de la cuenta CJ y de los pedidos. Tiene cinco
-operaciones:
+La autoridad vive en **un solo sitio**: Retador, que es dueño de la cuenta de CJ y de los pedidos. Tiene **seis** operaciones. Los tipos
+exactos y la implementación de referencia (`AutoridadMemoria`) están en `supabase/functions/_compartido/cuota-compartida.ts` y mandan
+sobre esta tabla.
 
 | Operación | Entrada | Salida |
 |---|---|---|
-| `reservar` | `clave` (idempotencia), `cuenta` (huella opaca, nunca la clave), `app`, `prioridad`, `inquilino` (vendedor opaco o null), `endpoint` (sin parámetros), `puntos`, `caducaEnMs` | `{ ok, reserva, bolsa, repetida }` o `{ ok:false, motivo: sin_cupo/inquilino/datos/cuenta, reintentarEnMs, mensaje }` |
-| `confirmar` | `reserva`, `puntosReales` | `{ ok }` (idempotente) |
-| `cancelar` | `reserva` | `{ ok }` |
+| `reservar` | `clave` (idempotencia), `cuenta` (huella opaca, nunca la clave del proveedor), `app`, `prioridad`, `inquilino` (vendedor opaco o null), `endpoint` (sin parámetros), `puntos`, `caducaEnMs` | `{ ok: true, reserva, bolsa, repetida, estado, resultado? }` con `estado` = `nueva`, `en_curso`, `confirmada` o `incierta`; o `{ ok: false, motivo, reintentarEnMs, mensaje }` con `motivo` = `sin_cupo`, `inquilino`, `datos`, `cuenta` o `clave_reutilizada` |
+| `confirmar` | `reserva`, `puntosReales`, `resultado` (opcional) | `{ ok }` (idempotente) |
+| `cancelar` | `reserva` | `{ ok }`. Solo cuando se sabe que la llamada no salió |
+| `resolverIncierta` | `reserva`, `seLlamo`, `puntosReales` | `{ ok }`. Cierra una reserva dudosa cuando se averigua qué pasó |
 | `reconciliar` | `cuenta`, `usadosHoySegunProveedor` (CJ `pointsInfo.usedToday`) | `{ ok, ajuste }` |
-| `estado` | `cuenta` | día, total, gastado real, reservado y cada bolsa (tope, confirmado, reservado) |
+| `estado` | `cuenta` | día, total, gastado real, reservado, inciertas y cada bolsa (tope, confirmado, reservado) |
 
 **Garantías:**
 
-- La misma `clave` devuelve la misma reserva, así que un reintento no gasta dos veces.
-- Una reserva sin confirmar **caduca sola** (2 min por defecto).
-- Reservar se hace en una transacción con bloqueo por cuenta (en la base: `pg_advisory_xact_lock` por cuenta), así que dos reservas a
-  la vez nunca ven el mismo saldo.
-- «Gastado real» es el MAYOR entre lo confirmado y lo que dice el proveedor.
+- **Una operación = una llamada.** Solo `estado: nueva` permite llamar. Si la clave se repite: ya hecha, se devuelve el resultado guardado;
+  en curso o incierta, no se llama. La misma clave para otra petición se rechaza.
+- **Caducar no libera.** Una reserva sin confirmar (2 min por defecto) pasa a incierta y cuenta como gastada hasta resolverla.
+- **Sin carreras.** Reservar va en una transacción con bloqueo por cuenta (`pg_advisory_xact_lock`).
+- **Gastado real** es el MAYOR entre lo confirmado y lo que dice el proveedor.
+- **Sin autoridad, en modo activo, no se llama.**
 
-Los tipos exactos están en `supabase/functions/_compartido/cuota-compartida.ts`. La implementación de referencia es
-`AutoridadMemoria`, en el mismo archivo.
+**Obligatorio en la versión de producción (Retador):** autenticar la app y quién pide con la firma `x-retador-firma`; ligar cada clave a una
+huella de la petición completa; guardar en su base (la de memoria es solo la referencia); no guardar ni compartir respuestas del proveedor
+mientras su licencia esté pendiente. Si no puede devolver el resultado, contesta «ya hecha», nunca permite repetir.
 
 ## 4. Adaptador de DropshipPilot (`conCuota`)
 
@@ -76,23 +78,18 @@ Los tipos exactos están en `supabase/functions/_compartido/cuota-compartida.ts`
 
 Hoy el adaptador **no está conectado** a las funciones desplegadas: se conecta en el paso de activación (apartado 7).
 
-## 5. Registro de llamadas físicas (ya en el código de DP, sin activar)
+## 5. Medición de llamadas reales (DropshipPilot, desplegada)
 
-- `cj-catalogo` y `ali-catalogo` anotan cada llamada REAL al proveedor:
-  - qué se anota: dirección sin parámetros, acción, origen, resultado (ok, error o límite), tiempo y puntos;
-  - cuándo se vuelca: una sola vez por petición, agregada por día;
-  - dónde se guarda: `LlamadaProveedorDia`, con el último `pointsInfo` de CJ en `CuentaProveedorEstado`.
-- El origen lo pone quien llama: `usuario` (acciones-usuario), `importar` (importar-enlace), `vigilante` (monitor-proveedor) y
-  `administracion` (pantalla de administración).
-- No se guarda ninguna consulta, texto, clave ni dato personal.
-- Migración propuesta (no aplicada): `supabase/propuestas/2027/003_registro_llamadas.sql`. Mientras no se aplique, el volcado falla en
-  silencio y nada cambia.
-- Pruebas: `tests/proveedores/registro-llamadas.test.ts`.
-- Sirve para explicar picos como el de AliExpress del 21–25/12/2026, que hoy no se puede explicar, y para el panel de consumo (D4).
+- **Desde:** 01/01/2027, 14:41 UTC. `cj-catalogo` v21, `ali-catalogo` v30 y migración `20270101143938_registro_llamadas_proveedor.sql`.
+- **Qué anota:** cada llamada real al proveedor, también si falla por red: dirección sin parámetros, acción, origen, resultado, tiempo y
+  puntos de CJ estimados con su tabla pública. Se agrega por día y se guarda después de responder.
+- **Dónde:** `LlamadaProveedorDia`, y el último dato oficial de la cuenta de CJ en `CuentaProveedorEstado`. Solo lo lee el administrador.
+- **No guarda** consultas, textos, claves ni datos personales.
+- **Límites y cobertura:** en `AVANCE_CLAUDE_DP_2027.md`. **Resumen de siete días:** `consultas/medicion-proveedores-7-dias.sql`.
 
 ## 6. Lo que Retador tiene que hacer (mensaje preparado, sin enviar)
 
-1. Crear en **su** base la autoridad con las cinco operaciones del apartado 3:
+1. Crear en **su** base la autoridad con las seis operaciones del apartado 3:
    - tablas de presupuesto por cuenta y reservas, con bloqueo por cuenta;
    - exponerla a DropshipPilot con el mismo esquema de firma que los avisos (`x-retador-firma`).
 2. Usar la autoridad también en sus propias llamadas a CJ: compradores, pedidos, `cj-quota-log`. Si solo la usa DropshipPilot, el
@@ -100,16 +97,15 @@ Hoy el adaptador **no está conectado** a las funciones desplegadas: se conecta 
 3. Enviar a la autoridad el `pointsInfo.usedToday` que ya lee en `cj_quota_log` (reconciliar).
 4. Confirmar el presupuesto del apartado 2, o proponer otro con datos de su registro. El máximo medido en `cj_quota_log` es 5.490
    puntos en un día.
-5. Pasar las pruebas: `tests/proveedores/cuota-compartida.test.ts` describe el comportamiento exacto (idempotencia, caducidad,
-   reparto justo, nada prestado de compradores y pedidos, 50 sesiones a la vez).
+5. Pasar las 14 pruebas de `tests/proveedores/cuota-compartida.test.ts` (una llamada por operación, reservas inciertas, reparto justo, nada
+   prestado de compradores y pedidos, 50 sesiones a la vez) y añadir las suyas: persistencia, aislamiento entre vendedores y firma.
 
 ## 7. Activación (NO autorizada todavía; pide permiso de Daniel)
 
 Cada paso espera a que el anterior esté comprobado:
 
-1. Aplicar `003_registro_llamadas.sql` en DP y desplegar `cj-catalogo`, `ali-catalogo`, `acciones-usuario`, `importar-enlace` y
-   `monitor-proveedor` con el registro.
-2. Medir una semana.
+1. ~~Medición en DP~~ HECHO el 01/01/2027 (apartado 5).
+2. Medir una semana: resumen desde el 08/01/2027.
 3. Retador construye la autoridad en preproducción y pasa las pruebas.
 4. Conectar `conCuota` en `cj-catalogo` en modo **no activo**: reserva, pero si la autoridad falla se sigue como hoy. Medir.
 5. Pasar a **activa**.

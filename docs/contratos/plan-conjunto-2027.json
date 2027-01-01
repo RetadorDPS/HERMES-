@@ -1,0 +1,52 @@
+{
+  "contrato": "plan-conjunto",
+  "version": "2027-01",
+  "estado": "PROPUESTA: Retador no debe anunciar oferta_version hasta que se cumpla orden_de_activacion",
+  "entrada_de_retador": {
+    "donde": "respuesta de dropship-config, objeto vendedor",
+    "campos": {
+      "plan": "gratis | starter | pro | premium (starter solo con oferta_version 2027-01)",
+      "plan_conjunto": "true si hay UNA suscripción para las dos apps, cobrada solo por Retador",
+      "oferta_version": "ausente = contrato de hoy; \"2027-01\" = oferta 2027"
+    }
+  },
+  "orden_de_activacion": [
+    "1. DropshipPilot aplica 001 y 002 y despliega retador-tienda con decidirPlanConjunto",
+    "2. Retador publica sus cuatro planes y su comisión en dropship-config, con oferta_version 2027-01, para UNA cuenta de prueba",
+    "3. Se comprueban plan, límites y una sola factura",
+    "4. Se abre al resto con permiso de Daniel"
+  ],
+  "comision": {
+    "quien_manda": "Retador. DropshipPilot usa siempre tarifas.comision_pct_ganancia de dropship-config; nunca el número de la propuesta",
+    "base": "margen contractual de productos importados (tarifas.comision_base), no el precio de venta",
+    "objetivo_importados_pct": { "gratis": 20, "starter": 15, "pro": 12, "premium": 10 },
+    "ejemplo_margen_20_usd": { "gratis": 16, "starter": 17, "pro": 17.6, "premium": 18 }
+  },
+  "precios_usd_mes": {
+    "retador": { "gratis": 0, "starter": 4.99, "pro": 9.99, "premium": 19.99 },
+    "dropshippilot": { "gratis": 0, "starter": 7.99, "pro": 14.99, "premium": 29.99 },
+    "ambas": { "gratis": 0, "starter": 10.99, "pro": 20.99, "premium": 42.99 }
+  },
+  "capacidad_dropshippilot": {
+    "gratis": { "paginas_mes": 15, "paginas_por_busqueda": 1, "importaciones_mes": 5, "fichas_mes": 3, "cotizaciones_mes": 10, "tanda": 1, "activos": 5, "vigilados": 0 },
+    "starter": { "paginas_mes": 100, "paginas_por_busqueda": 2, "importaciones_mes": 30, "fichas_mes": 20, "cotizaciones_mes": 60, "tanda": 5, "activos": 25, "vigilados": 25 },
+    "pro": { "paginas_mes": 250, "paginas_por_busqueda": 3, "importaciones_mes": 100, "fichas_mes": 60, "cotizaciones_mes": 180, "tanda": 10, "activos": 75, "vigilados": 75 },
+    "premium": { "paginas_mes": 500, "paginas_por_busqueda": 4, "importaciones_mes": 250, "fichas_mes": 150, "cotizaciones_mes": 500, "tanda": 20, "activos": 100, "vigilados": 100 }
+  },
+  "publicaciones_retador": { "gratis": 20, "starter": 50, "pro": 150, "premium": 500 },
+  "casos": [
+    { "nombre": "hoy: premium conjunto da PRO", "actual": { "plan": "TRIAL", "planOrigen": "PROPIO" }, "vendedor": { "plan": "premium", "plan_conjunto": true }, "resultado": { "accion": "aplicar", "plan": "PRO", "version": "legado" } },
+    { "nombre": "hoy: pro conjunto da STARTER", "actual": { "plan": "TRIAL", "planOrigen": "PROPIO" }, "vendedor": { "plan": "pro", "plan_conjunto": true }, "resultado": { "accion": "aplicar", "plan": "STARTER", "version": "legado" } },
+    { "nombre": "hoy: sin cambios no escribe", "actual": { "plan": "PRO", "planOrigen": "RETADOR" }, "vendedor": { "plan": "premium", "plan_conjunto": true }, "resultado": { "accion": "nada", "motivo": "sin_cambios" } },
+    { "nombre": "hoy: sin plan conjunto y plan propio no toca nada", "actual": { "plan": "STARTER", "planOrigen": "PROPIO" }, "vendedor": { "plan": "premium", "plan_conjunto": false }, "resultado": { "accion": "nada", "motivo": "sin_cambios" } },
+    { "nombre": "deja de ser conjunto: vuelve a gratis", "actual": { "plan": "PRO", "planOrigen": "RETADOR" }, "vendedor": { "plan": "premium", "plan_conjunto": false }, "resultado": { "accion": "volver_a_gratis" } },
+    { "nombre": "2027: starter", "actual": { "plan": "TRIAL", "planOrigen": "PROPIO" }, "vendedor": { "plan": "starter", "plan_conjunto": true, "oferta_version": "2027-01" }, "resultado": { "accion": "aplicar", "plan": "STARTER", "version": "2027-01" } },
+    { "nombre": "2027: pro es PRO", "actual": { "plan": "STARTER", "planOrigen": "RETADOR" }, "vendedor": { "plan": "pro", "plan_conjunto": true, "oferta_version": "2027-01" }, "resultado": { "accion": "aplicar", "plan": "PRO", "version": "2027-01" } },
+    { "nombre": "2027: premium es PREMIUM", "actual": { "plan": "PRO", "planOrigen": "RETADOR" }, "vendedor": { "plan": "premium", "plan_conjunto": true, "oferta_version": "2027-01" }, "resultado": { "accion": "aplicar", "plan": "PREMIUM", "version": "2027-01" } },
+    { "nombre": "nombre nuevo SIN versión: no baja a nadie", "actual": { "plan": "PRO", "planOrigen": "RETADOR" }, "vendedor": { "plan": "starter", "plan_conjunto": true }, "resultado": { "accion": "nada", "motivo": "nombre_desconocido" } },
+    { "nombre": "versión desconocida: no toca nada", "actual": { "plan": "PRO", "planOrigen": "RETADOR" }, "vendedor": { "plan": "pro", "plan_conjunto": true, "oferta_version": "2028-01" }, "resultado": { "accion": "nada", "motivo": "version_desconocida" } },
+    { "nombre": "cuenta en 2027 y aviso sin versión: se queda como está", "actual": { "plan": "PRO", "planOrigen": "RETADOR", "planVersion": "2027-01" }, "vendedor": { "plan": "pro", "plan_conjunto": true }, "resultado": { "accion": "nada", "motivo": "version_anterior" } },
+    { "nombre": "plan propio de pago: no se cambia", "actual": { "plan": "STARTER", "planOrigen": "PROPIO" }, "vendedor": { "plan": "premium", "plan_conjunto": true, "oferta_version": "2027-01" }, "resultado": { "accion": "nada", "motivo": "plan_propio" } },
+    { "nombre": "A medida: nunca se convierte", "actual": { "plan": "ENTERPRISE", "planOrigen": "RETADOR" }, "vendedor": { "plan": "premium", "plan_conjunto": true, "oferta_version": "2027-01" }, "resultado": { "accion": "nada", "motivo": "plan_propio" } }
+  ]
+}

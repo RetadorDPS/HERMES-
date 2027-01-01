@@ -2,6 +2,21 @@
 
 Una entrada por entrega, la más reciente arriba. Misión: [COORDINACION_TRES_CLAUDE_2027.md](COORDINACION_TRES_CLAUDE_2027.md).
 
+## DP3 · Contrato del plan conjunto y cierre — TERMINADO (01/01/2027, 14:50 UTC)
+
+- **Contrato compartido:** `docs/contratos/plan-conjunto-2027.json`: campos, orden de activación, precios, capacidades, comisión y 13 casos de
+  prueba. Claude B puede usarlo tal cual. La prueba obliga a que contrato, pantalla y límites preparados para la base digan lo mismo.
+- **Fallo encontrado y corregido (en la rama, sin desplegar):** con un plan conjunto y un nombre de plan desconocido, `retador-tienda` dejaba la
+  cuenta en Prueba. Hoy no afecta a nadie, porque Retador solo manda gratis, pro y premium. **Retador no debe anunciar `starter` ni
+  `oferta_version` hasta que DP despliegue `retador-tienda`.**
+- **Comisión:** la manda siempre Retador en `dropship-config`. Una prueba impide que las cuentas lean el número de la propuesta. Con 20/15/12/10 %,
+  de un margen de 20 USD el vendedor conserva 16, 17, 17,60 y 18 USD.
+- **Compatibilidad:** el contrato de hoy (Gratis → Prueba, Pro → Starter, Premium → Pro) da el mismo resultado que antes.
+- **Cuota compartida:** contrato reescrito con sus seis operaciones, `resolverIncierta` incluida.
+- **Pruebas:** 134 de 134 en la rama (`npx tsx --test tests/**/*.test.ts`); tipos limpios. Con Postgres local y datos de ejemplo, no en producción.
+- **Depende solo de Retador:** activar planes y comisión, abrir las plantillas a todos, autoridad de cuota persistente, confirmar la cuenta de
+  CJ, cuota de AliExpress, aviso `pedido_nuevo`, licencias, pagos e IA.
+
 ## DP2 · Medición pasiva de proveedores — DESPLEGADA (01/01/2027, 14:39–14:41 UTC)
 
 - **Alcance:** actos A3 y A4. A6 (`importar-enlace`, `mcp`) **no ha hecho falta**: el origen se deduce de la acción cuando es inequívoca.

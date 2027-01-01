@@ -6,13 +6,18 @@ Este documento cumple el encargo de [MISION_CIERRE_DROPSHIPPILOT_2027.md](MISION
 obligatoria [ARQUITECTURA_CATALOGO_IA_Y_LICENCIAS_2027.md](ARQUITECTURA_CATALOGO_IA_Y_LICENCIAS_2027.md). Sustituye la plantilla
 inicial, en la que los seis hitos estaban «Pendiente». No registra estimaciones como medidas.
 
-- **Rama:** `planificacion/planes-rentabilidad-2027` (nada en `main`).
-- **Versión de la app publicada:** **v97** (sin cambios: no se ha subido nada a `main`).
-- **Vista previa de revisión (navegable, móvil y escritorio):** artefacto «Planes 2027 y consumo (propuesta)»,
-  https://claude.ai/artifact/1ybKuhU7gU6o2QFrFnyPrg (privado de Daniel; se abre con su sesión de Claude). Tres pantallas: Planes,
-  Tu consumo y Consumo (administrador), esta última con datos de EJEMPLO.
-- **Revisión independiente de ChatGPT:** [REVISION_PRE_DESPLIEGUE_CHATGPT_2027.md](REVISION_PRE_DESPLIEGUE_CHATGPT_2027.md).
-  Su estado, punto por punto, está en el apartado «Revisión de ChatGPT» más abajo.
+- **App publicada:** **v98** (commit `d24ab48` en `main`). Página de planes: https://retadordps.github.io/HERMES-/planes/
+- **Desplegado en la base:** medición pasiva de proveedores. Lo demás de la rama sigue sin desplegar.
+- **Rama de trabajo:** `planificacion/planes-rentabilidad-2027`.
+- **Entregas con fecha y evidencia:** [AVANCE_CLAUDE_DP_2027.md](AVANCE_CLAUDE_DP_2027.md).
+
+## Última ronda: DP1, DP2 y DP3 (coordinación de los tres Claude)
+
+| Bloque | Estado | Commit | Resultado |
+|---|---|---|---|
+| **DP1** página de planes | PUBLICADA (v98) | `d24ab48` en `main` | Todo visible, sin «Ver más» ni desplegables. Comisión 20/15/12/10 % junto a lo que conserva el vendedor. 48 estados revisados en navegador, 0 fallos. Publicación y comprobaciones de GitHub correctas |
+| **DP2** medición de proveedores | DESPLEGADA | `e748dafb` en `main` | Migración `20270101143938`, `cj-catalogo` v21 y `ali-catalogo` v30. Permisos comprobados en la base real. Primeras filas: ver el avance |
+| **DP3** contrato y cierre | TERMINADO | rama | Contrato del plan conjunto con 13 casos compartidos; corregido que un nombre de plan desconocido bajase a Prueba; contrato de cuota con sus seis operaciones; la comisión sale siempre de Retador (con prueba) |
 
 **Leyenda:**
 
@@ -21,13 +26,10 @@ inicial, en la que los seis hitos estaban «Pendiente». No registra estimacione
 - **EN PREVIEW:** se ve en la vista previa, no en la app publicada.
 - **BLOQUEADO:** espera algo concreto, con su dueño.
 
-**Nada de esta misión está activo en producción:**
+**En producción solo están** la página de la propuesta (v98) y la medición pasiva (DP2). Sin cobros, gastos, cambios de plan, cambios de
+comisión ni llamadas de prueba a proveedores.
 
-- ninguna migración aplicada;
-- ninguna función desplegada;
-- ningún cobro, gasto ni llamada a proveedores.
-
-## Resumen por hito
+## Resumen por hito (D0–D5, historia)
 
 | Hito | Estado | Commit | Evidencia |
 |---|---|---|---|
@@ -38,7 +40,7 @@ inicial, en la que los seis hitos estaban «Pendiente». No registra estimacione
 | D4 Consumo del vendedor y del administrador | TERMINADO · PROBADO (datos reales) · EN PREVIEW | `c73fe87` | «Tu consumo» en Facturación (usa la acción `uso`, YA desplegada). Panel «Consumo y capacidad» en Administración (acción `consumo_admin`, sin desplegar). Capturas `docs/capturas/consumo-2027/`. 2 pruebas |
 | D5 Licencias, IA, cierre y relevo | TERMINADO (documentos y módulos) · licencias BLOQUEADO | `6e43884` | `docs/MATRIZ_LICENCIAS_PROVEEDORES_2027.md`, `docs/contrato-ia-futura.md`, `_compartido/presupuesto-ia.ts`, `_compartido/catalogo-autorizado.ts` (3 pruebas), `docs/RELEVO_A_RETADOR_2027.md` |
 
-**Pruebas totales:** 111 de 111 pasan tras las correcciones de la revisión (`npx tsx --test tests/**/*.test.ts`). Los tipos están limpios (`npx tsc --noEmit`). La versión
+**Pruebas totales:** 134 de 134 pasan (01/01/2027) (`npx tsx --test tests/**/*.test.ts`). Los tipos están limpios (`npx tsc --noEmit`). La versión
 estática se construye bien (`RUTA_BASE=/HERMES- node scripts/estatico/construir.mjs`).
 
 ## Revisión de ChatGPT: estado de cada punto (R0–R3)
@@ -95,7 +97,9 @@ estática se construye bien (`RUTA_BASE=/HERMES- node scripts/estatico/construir
 
 ## Lo que NO se ha verificado
 
-- Nada nuevo en la app real con sesión. Ninguna función desplegada ni migración aplicada, por falta de autorización.
+- La página publicada, abierta desde esta sesión: la red de la sesión no permite `retadordps.github.io`. Se probó la misma construcción en local
+  y GitHub confirma la publicación.
+- Las pantallas de la rama con sesión real («Tu consumo», «Consumo y capacidad», planes en Facturación): no están publicadas.
 - El panel de Administración con la acción nueva. «Tu consumo» sí usa la acción ya desplegada, pero no se ha visto con sesión real.
 - La cuota compartida contra una autoridad real: Retador aún no la tiene.
 - La recepción de un `pedido_nuevo` real.

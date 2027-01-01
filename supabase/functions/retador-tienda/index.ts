@@ -49,7 +49,7 @@ import { resenasParaRetador } from "./resenas.ts";
 import { envioParaRetador, huellaEnvio, type EnvioParaRetador } from "./retador-envio.ts";
 import { enviosExactosDeVariante, envioExactoDeVariante, metodosOfrecidos, opcionesQueCompensan, opcionesValidas } from "./opciones-envio.ts";
 import { huellaResenas, planificarSincronizacion, preciosPaisDistintos } from "./retador-sync.ts";
-import { planDesdeRetador, sePuedeAplicar } from "./plan-conjunto.ts";
+import { decidirPlanConjunto } from "./plan-conjunto.ts";
 import { decidirPrecioAuto } from "./retador-precio-auto.ts";
 import { reglaDeFila } from "./reglas-precio.ts";
 
@@ -104,21 +104,24 @@ async function secretoCliente(): Promise<string | null> {
  */
 async function aplicarPlanConjunto(uid: string, vendedor: any, simulada: boolean) {
   if (simulada) return;
-  const { data: u } = await servicio.from("User").select("plan,\"planOrigen\",\"planElegidoEn\"").eq("id", uid).maybeSingle();
+  // `planVersion` existe solo tras la migración de la oferta 2027; sin ella, todas las cuentas son «legado»
+  const leer = (campos: string) => servicio.from("User").select(campos).eq("id", uid).maybeSingle();
+  let r: any = await leer("plan,planOrigen,planElegidoEn,planVersion");
+  if (r.error) r = await leer("plan,planOrigen,planElegidoEn");
+  const u = r.data;
   if (!u) return;
-  const equivalente = planDesdeRetador(vendedor);
-  if (equivalente) {
-    if (sePuedeAplicar(u)) {
-      // La versión de la oferta solo se escribe cuando no es la de hoy (la columna existe solo tras la migración de la oferta 2027)
-      // Nunca se baja la versión de la oferta de una cuenta (derechos adquiridos): solo se sube a la que anuncia Retador
-      const { error } = await servicio.from("User").update({ plan: equivalente.plan, planOrigen: "RETADOR", planElegidoEn: u.planElegidoEn ?? ahora(), ...(equivalente.version !== "legado" ? { planVersion: equivalente.version } : {}) }).eq("id", uid);
-      if (error) console.error("plan_conjunto: no se pudo aplicar el plan de Retador", error.code ?? "", (error.message ?? "").slice(0, 120));
-    }
-  } else if (u.planOrigen === "RETADOR") {
-    // Deja de ser conjunto: vuelve al plan gratuito de su versión (la versión de la oferta NO se toca)
-    const { error } = await servicio.from("User").update({ plan: "TRIAL", planOrigen: "PROPIO" }).eq("id", uid);
-    if (error) console.error("plan_conjunto: no se pudo devolver al plan gratuito", error.code ?? "", (error.message ?? "").slice(0, 120));
+  const d = decidirPlanConjunto(u, vendedor);
+  if (d.accion === "nada") {
+    if (d.motivo !== "sin_cambios" && d.motivo !== "plan_propio") console.warn("plan_conjunto: se deja como está", d.motivo);
+    return;
   }
+  const cambio = d.accion === "aplicar"
+    // La versión solo se escribe cuando no es la de hoy, y nunca se baja (derechos adquiridos)
+    ? { plan: d.plan, planOrigen: "RETADOR", planElegidoEn: u.planElegidoEn ?? ahora(), ...(d.version !== "legado" ? { planVersion: d.version } : {}) }
+    // Deja de ser conjunto: vuelve al plan gratuito de su versión (la versión de la oferta NO se toca)
+    : { plan: "TRIAL", planOrigen: "PROPIO" };
+  const { error } = await servicio.from("User").update(cambio).eq("id", uid);
+  if (error) console.error("plan_conjunto: no se pudo cambiar el plan", d.accion, error.code ?? "", (error.message ?? "").slice(0, 120));
 }
 
 /** La clave ya no sirve en Retador (se desvinculó allí o caducó del todo): la cuenta pasa a «no vinculada» y se olvida la clave. */

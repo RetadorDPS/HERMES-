@@ -5,6 +5,8 @@
 **Ejecutar ahora** [docs/COORDINACION_TRES_CLAUDE_2027.md](docs/COORDINACION_TRES_CLAUDE_2027.md), rol DP. Daniel aprueba la nueva escala 20/15/12/10 sobre margen contractual y la construcción de modelos de captación en RT; publicada solamente la propuesta DP, no nuevas condiciones vigentes. Cerrar DP1 visual, DP2 medición autorizada y DP3 relevo. Primer despliegue cuanto antes, continuar hasta terminar y documentar. B/C avanzan en RT sin depender de Supabase DP.
 
 
+**Estado:** DP1 publicado (v98), DP2 desplegado (`cj-catalogo` v21, `ali-catalogo` v30) y DP3 terminado. Entregas en [docs/AVANCE_CLAUDE_DP_2027.md](docs/AVANCE_CLAUDE_DP_2027.md); relevo en [docs/RELEVO_A_RETADOR_2027.md](docs/RELEVO_A_RETADOR_2027.md).
+
 ## ORDEN FINAL DE PUBLICACIÓN (autorizada por Daniel, 01/01/2027)
 
 **Ejecutar ahora** [docs/ORDEN_FINAL_PUBLICACION_DP_2027.md](docs/ORDEN_FINAL_PUBLICACION_DP_2027.md): no ocultar beneficios (fuera «Ver más»), destacar el porcentaje que conserva el vendedor con base correcta, publicar v98 visual aislada (A2), activar telemetría A3/A4 y A6 sólo si necesaria para su origen. Es autorización expresa y acotada; prevalece ante las pausas de esos actos. Mantener cobros, derechos, resto de SQL y cambios de producción no indicados bloqueados. Terminar ronda, entregar enlace y relevo.
