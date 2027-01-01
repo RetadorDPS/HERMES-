@@ -128,11 +128,22 @@ test('marcha atrás: todo vuelve a responder como hoy', async () => {
 
 test('registro de llamadas: suma por día y dirección y guarda el último dato de la cuenta (sin datos personales)', async () => {
   const db = await base();
-  await db.exec(`alter table "User" add column role text default 'USER'; create schema if not exists auth; create or replace function auth.uid() returns uuid language sql as $$ select null::uuid $$;`);
+  await db.exec(`alter table "User" add column role text default 'USER'; create schema if not exists auth; create or replace function auth.uid() returns uuid language sql as $$ select null::uuid $$; create schema if not exists private; create or replace function private.es_admin() returns boolean language sql security definer as $$ select coalesce(current_setting('prueba.admin', true), '') = 'si' $$; grant usage on schema private to authenticated; grant execute on function private.es_admin() to authenticated;`);
   await db.exec(leer('../../supabase/propuestas/2027/003_registro_llamadas.sql'));
   const fila = { dia: '2027-01-01', proveedor: 'CJ_DROPSHIPPING', endpoint: '/product/query', accion: 'refrescar', origen: 'vigilante', resultado: 'ok', llamadas: 2, puntos: 20, ms_total: 900, ms_max: 600 };
   await db.query(`select registrar_llamadas_proveedor($1::jsonb, $2::jsonb)`, [JSON.stringify([fila]), JSON.stringify({ proveedor: 'CJ_DROPSHIPPING', total: 50000, usadosHoy: 100, vistoEn: '2027-01-01T10:00:00Z' })]);
   await db.query(`select registrar_llamadas_proveedor($1::jsonb, $2::jsonb)`, [JSON.stringify([{ ...fila, llamadas: 1, puntos: 10, ms_max: 700 }]), JSON.stringify({ proveedor: 'CJ_DROPSHIPPING', total: 50000, usadosHoy: 90, vistoEn: '2027-01-01T09:00:00Z' })]);
+  // Un vendedor no ve nada ni puede escribir; el administrador ve, pero tampoco escribe
+  await db.exec(`set role authenticated`);
+  assert.equal((await db.query(`select * from "LlamadaProveedorDia"`)).rows.length, 0);
+  assert.equal((await db.query(`select * from "CuentaProveedorEstado"`)).rows.length, 0);
+  await assert.rejects(db.query(`select registrar_llamadas_proveedor('[]'::jsonb, null)`), /permission denied/);
+  await assert.rejects(db.query(`delete from "LlamadaProveedorDia"`), /permission denied/);
+  await db.exec(`set prueba.admin = 'si'`);
+  assert.equal((await db.query(`select * from "LlamadaProveedorDia"`)).rows.length, 1);
+  await db.exec(`reset role; set role anon`);
+  await assert.rejects(db.query(`select * from "LlamadaProveedorDia"`), /permission denied/);
+  await db.exec(`reset role`);
   const r = await uno(db, `select llamadas, puntos, ms_total::int t, ms_max from "LlamadaProveedorDia"`);
   assert.deepEqual(r, { llamadas: 3, puntos: 30, t: 1800, ms_max: 700 });
   assert.equal((await uno(db, `select usados_hoy from "CuentaProveedorEstado"`)).usados_hoy, 100, 'un dato más viejo no pisa al nuevo');

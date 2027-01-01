@@ -175,6 +175,20 @@ var ORIGENES = ["usuario", "vigilante", "asistente", "administracion", "importar
 function origenValido(o) {
   return ORIGENES.includes(String(o)) ? String(o) : "otro";
 }
+var ORIGEN_POR_ACCION = { refrescar: "vigilante", importar: "importar", buscar: "usuario", buscar_foto: "usuario" };
+function origenDe(accion, declarado) {
+  const d = origenValido(declarado);
+  return d !== "otro" ? d : ORIGEN_POR_ACCION[accion] ?? "otro";
+}
+async function guardarAlTerminar(registro, crearCliente) {
+  if (registro.vacio) return;
+  const trabajo = registro.volcar(crearCliente()).then((ok) => {
+    if (!ok) console.warn("registro_llamadas: no se pudo guardar", registro.proveedor, registro.total);
+  });
+  const entorno = globalThis.EdgeRuntime;
+  if (entorno?.waitUntil) entorno.waitUntil(trabajo);
+  else await trabajo;
+}
 var RegistroLlamadas = class {
   constructor(proveedor, accion = "desconocida", origen = "otro", ahora = () => /* @__PURE__ */ new Date()) {
     this.proveedor = proveedor;
@@ -190,7 +204,7 @@ var RegistroLlamadas = class {
   cuenta = null;
   fijarContexto(accion, origen) {
     this.accion = String(accion || "desconocida").slice(0, 40);
-    this.origen = origenValido(origen);
+    this.origen = origenDe(this.accion, origen);
   }
   anotar(a) {
     this.anotaciones.push({ endpoint: limpiarEndpoint(a.endpoint).slice(0, 80), ok: a.ok, limite: a.limite === true, ms: Math.max(0, Math.round(a.ms)) });
@@ -201,6 +215,9 @@ var RegistroLlamadas = class {
     const total = Number(i?.total);
     const usados = Number(i?.usedToday);
     if (Number.isFinite(total) && total > 0 && Number.isFinite(usados) && usados >= 0) this.cuenta = { total, usadosHoy: usados, vistoEn: this.ahora().toISOString() };
+  }
+  get vacio() {
+    return !this.anotaciones.length && !this.cuenta;
   }
   get total() {
     return this.anotaciones.length;
@@ -224,7 +241,7 @@ var RegistroLlamadas = class {
   }
   /** Vuelca a la base con un cliente de Supabase (o cualquier objeto con `rpc`). Nunca lanza. */
   async volcar(cliente) {
-    if (!this.anotaciones.length && !this.cuenta) return true;
+    if (this.vacio) return true;
     try {
       const r = await cliente.rpc("registrar_llamadas_proveedor", { p_filas: this.filas(), p_cuenta: this.cuenta ? { proveedor: this.proveedor, ...this.cuenta } : null });
       return !r.error;
@@ -1077,6 +1094,6 @@ Deno.serve(async (req) => {
   try {
     return await atender(req, registro);
   } finally {
-    await registro.volcar(createClient(Deno.env.get("SUPABASE_URL"), Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } }));
+    await guardarAlTerminar(registro, () => createClient(Deno.env.get("SUPABASE_URL"), Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } }));
   }
 });

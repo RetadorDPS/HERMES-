@@ -1,8 +1,8 @@
 /**
  * src/lib/planes/catalogo-2027.ts — Catálogo ÚNICO de la oferta 2027 (Retador, DropshipPilot y Ambas; Gratis, Starter, Pro, Premium).
  *
- * ESTADO: PROPUESTA. Es la recomendación comercial de `docs/REVISION_PRECIOS_Y_CAPACIDAD_2027.md`. No es un precio vigente ni se puede
- * contratar. Lo que rige hoy está en `VIGENTE_HOY`, y lo que aplica el servidor está en `PlanLimite` y `PlanCapacidad`.
+ * ESTADO: PROPUESTA aprobada por Daniel el 01/01/2027 para construirla (`docs/COORDINACION_TRES_CLAUDE_2027.md`). No es un precio
+ * vigente ni se puede contratar. Lo que rige hoy está en `VIGENTE_HOY`, y lo que aplica el servidor está en `PlanLimite` y `PlanCapacidad`.
  * La pantalla lo dice siempre («vista previa»).
  *
  * Reglas:
@@ -19,7 +19,7 @@ export type Ciclo = 'mensual' | 'anual';
 
 export const NIVELES: Nivel[] = ['gratis', 'starter', 'pro', 'premium'];
 export const MESES_DE_ANUAL = 10;
-export const VERSION_CATALOGO = '2027-01-propuesta-1';
+export const VERSION_CATALOGO = '2027-01-propuesta-2';
 
 export const NOMBRE_NIVEL: Record<Nivel, string> = { gratis: 'Gratis', starter: 'Starter', pro: 'Pro', premium: 'Premium' };
 export const NOMBRE_PRODUCTO: Record<Producto, string> = { dropshippilot: 'DropshipPilot', retador: 'Retador', ambas: 'Retador + DropshipPilot' };
@@ -59,25 +59,37 @@ export const CAPACIDAD_DP: Record<Nivel, CapacidadDp> = {
 /** Lo que incluye Retador (lo fija y lo aplica Retador; aquí solo se enseña). */
 export interface CapacidadRetador {
   publicaciones: number;
-  /** Comisión de Retador por venta (%), sobre la base contractual vigente. */
+  /**
+   * Comisión de Retador (%) en ventas de productos IMPORTADOS, sobre el margen sujeto a comisión del contrato. No es un % del precio de
+   * venta. Objetivo 2027 (20/15/12/10): NO cambia las liquidaciones de hoy, que las calcula Retador con sus tarifas vigentes.
+   */
   comisionPct: number;
 }
 
 export const CAPACIDAD_RETADOR: Record<Nivel, CapacidadRetador> = {
-  gratis: { publicaciones: 20, comisionPct: 10 },
-  starter: { publicaciones: 50, comisionPct: 9 },
-  pro: { publicaciones: 150, comisionPct: 8 },
-  premium: { publicaciones: 500, comisionPct: 5 },
+  gratis: { publicaciones: 20, comisionPct: 20 },
+  starter: { publicaciones: 50, comisionPct: 15 },
+  pro: { publicaciones: 150, comisionPct: 12 },
+  premium: { publicaciones: 500, comisionPct: 10 },
 };
 
-/** Igual en todos los planes (nada de seguridad va detrás de un pago). */
-export const INCLUIDO_EN_TODOS = {
-  retador: ['Las 15 plantillas de tienda y tu tienda personalizable', 'Asistente guiado', 'Cobro seguro y protección del comprador'],
+/** Parte del margen de importados sujeto a comisión que conserva el vendedor (%). Solo con Retador: DropshipPilot solo no cobra comisión. */
+export const conservaPct = (nivel: Nivel) => 100 - CAPACIDAD_RETADOR[nivel].comisionPct;
+
+/** De un margen dado (USD), lo que conserva el vendedor en ese nivel. Ejemplo para explicar el porcentaje; no es una liquidación. */
+export const conservaDe = (margenUsd: number, nivel: Nivel) => Math.round(margenUsd * conservaPct(nivel)) / 100;
+
+/** Igual en todos los planes, también en Gratis (nada de seguridad va detrás de un pago). `hoy` = ya funciona; si no, llega con la oferta. */
+export const INCLUIDO_EN_TODOS: Record<'retador' | 'dropshippilot', { texto: string; hoy: boolean }[]> = {
   dropshippilot: [
-    'Catálogo común de CJ y AliExpress',
-    'Coste real y envío exacto por variante y país',
-    'Precio, existencias y envío comprobados al publicar y antes de cobrar',
-    'Cuánto te queda de verdad en cada venta',
+    { texto: 'Busca en CJ y AliExpress desde un solo sitio', hoy: true },
+    { texto: 'Conoce el coste y el envío exactos de cada variante y país', hoy: true },
+    { texto: 'Ve cuánto te queda en cada venta antes de publicar', hoy: true },
+    { texto: 'Publica solo lo que tiene existencias reales', hoy: true },
+  ],
+  retador: [
+    { texto: 'Precio, existencias y envío revisados otra vez antes de cobrar un importado', hoy: true },
+    { texto: 'Las 15 plantillas y la personalización de tu tienda (hoy, solo en Pro y Premium)', hoy: false },
   ],
 };
 
@@ -136,41 +148,76 @@ export function ahorroConjunto(nivel: Nivel, ciclo: Ciclo): { importe: number; p
 
 const fmt = (n: number) => n.toLocaleString('es-ES');
 
-/** Frases cortas de lo que da cada nivel (para las tarjetas), sin jerga. */
-export function puntosClave(producto: Producto, nivel: Nivel): string[] {
-  const dp = CAPACIDAD_DP[nivel];
-  const rt = CAPACIDAD_RETADOR[nivel];
-  const deDp = [
-    `${fmt(dp.importacionesMes)} productos nuevos al mes`,
-    `${fmt(dp.paginasNuevasMes)} páginas de búsqueda nuevas al mes`,
-    dp.vigilados > 0 ? `Vigilancia automática de ${fmt(dp.vigilados)} productos` : 'Comprobación al publicar y al vender',
-    `${fmt(dp.cotizacionesMes)} cotizaciones de envío exactas`,
-  ];
-  const deRt = [`${fmt(rt.publicaciones)} productos publicados`, `Comisión del ${rt.comisionPct} % por venta`];
-  if (producto === 'retador') return [...deRt, 'Todas las plantillas de tienda'];
-  if (producto === 'dropshippilot') return deDp;
-  return [...deRt, ...deDp.slice(0, 3)];
+/** Qué resuelve cada nivel, según lo que se contrate. */
+export const LEMA: Record<Producto, Record<Nivel, string>> = {
+  ambas: {
+    gratis: 'Empieza a vender sin cuota mensual.',
+    starter: 'Más catálogo y menos trabajo repetitivo.',
+    pro: 'Haz crecer tu negocio sin gestionarlo todo a mano.',
+    premium: 'Gestiona más catálogo y conserva más de cada venta.',
+  },
+  retador: {
+    gratis: 'Empieza a vender sin cuota mensual.',
+    starter: 'Más productos a la venta y más margen para ti.',
+    pro: 'Un escaparate amplio que te deja más por venta.',
+    premium: 'El mayor catálogo y la comisión más baja.',
+  },
+  dropshippilot: {
+    gratis: 'Encuentra tus primeros productos y calcula tus costes.',
+    starter: 'Convierte tu catálogo en una operación organizada.',
+    pro: 'Haz crecer tu catálogo sin revisarlo todo a mano.',
+    premium: 'Trabaja con un catálogo de mayor volumen.',
+  },
+};
+
+export interface GrupoBeneficios {
+  tema: string;
+  /** `cifra` va destacada delante del texto. */
+  puntos: { cifra: string; texto: string }[];
 }
 
-/** Filas de la comparación completa (para la tabla plegable). */
-export function filasComparacion(producto: Producto): { titulo: string; valores: Record<Nivel, string> }[] {
-  const porNivel = (f: (n: Nivel) => string) => Object.fromEntries(NIVELES.map((n) => [n, f(n)])) as Record<Nivel, string>;
-  const dp: { titulo: string; valores: Record<Nivel, string> }[] = [
-    { titulo: 'Páginas de búsqueda nuevas al mes', valores: porNivel((n) => fmt(CAPACIDAD_DP[n].paginasNuevasMes)) },
-    { titulo: 'Páginas por búsqueda', valores: porNivel((n) => fmt(CAPACIDAD_DP[n].paginasPorBusqueda)) },
-    { titulo: 'Productos nuevos al mes', valores: porNivel((n) => fmt(CAPACIDAD_DP[n].importacionesMes)) },
-    { titulo: 'Fichas renovadas a petición', valores: porNivel((n) => fmt(CAPACIDAD_DP[n].fichasMes)) },
-    { titulo: 'Cotizaciones de envío nuevas', valores: porNivel((n) => fmt(CAPACIDAD_DP[n].cotizacionesMes)) },
-    { titulo: 'Productos de una vez', valores: porNivel((n) => fmt(CAPACIDAD_DP[n].tanda)) },
-    { titulo: 'Productos activos con DropshipPilot', valores: porNivel((n) => fmt(CAPACIDAD_DP[n].activos)) },
-    { titulo: 'Vigilancia automática', valores: porNivel((n) => (CAPACIDAD_DP[n].vigilados ? `${fmt(CAPACIDAD_DP[n].vigilados)} productos` : 'Al publicar y al vender')) },
+/**
+ * TODO lo que da cada nivel, agrupado por tema y con su cifra. La pantalla lo enseña entero: nada se esconde detrás de un botón.
+ * Los grupos y el orden son iguales en los cuatro niveles para poder compararlos de un vistazo.
+ */
+export function beneficios(producto: Producto, nivel: Nivel): GrupoBeneficios[] {
+  const dp = CAPACIDAD_DP[nivel];
+  const rt = CAPACIDAD_RETADOR[nivel];
+  const plural = (n: number, uno: string, varios: string) => (n === 1 ? uno : varios);
+  const deRt: GrupoBeneficios[] = [{ tema: 'Vende en Retador', puntos: [{ cifra: fmt(rt.publicaciones), texto: 'productos publicados a la vez' }] }];
+  const deDp: GrupoBeneficios[] = [
+    {
+      tema: 'Encuentra productos',
+      puntos: [
+        { cifra: fmt(dp.paginasNuevasMes), texto: 'páginas nuevas de resultados al mes' },
+        { cifra: fmt(dp.paginasPorBusqueda), texto: `${plural(dp.paginasPorBusqueda, 'página', 'páginas')} como máximo en cada búsqueda` },
+      ],
+    },
+    {
+      tema: 'Llena tu catálogo',
+      puntos: [
+        { cifra: fmt(dp.importacionesMes), texto: 'productos nuevos al mes' },
+        { cifra: fmt(dp.tanda), texto: `${plural(dp.tanda, 'producto', 'productos juntos')} en cada tanda` },
+      ],
+    },
+    {
+      tema: 'Decide con datos',
+      puntos: [
+        { cifra: fmt(dp.cotizacionesMes), texto: 'cotizaciones de envío nuevas al mes' },
+        { cifra: fmt(dp.fichasMes), texto: 'fichas actualizadas cuando lo necesites, al mes' },
+      ],
+    },
+    {
+      tema: 'Mantén todo al día',
+      puntos: [
+        { cifra: fmt(dp.activos), texto: 'productos activos con DropshipPilot' },
+        dp.vigilados > 0
+          ? { cifra: fmt(dp.vigilados), texto: 'productos con vigilancia automática de precio y existencias' }
+          : { cifra: '0', texto: 'productos con vigilancia automática: se comprueban al publicar' },
+      ],
+    },
   ];
-  const rt: { titulo: string; valores: Record<Nivel, string> }[] = [
-    { titulo: 'Productos publicados en Retador', valores: porNivel((n) => fmt(CAPACIDAD_RETADOR[n].publicaciones)) },
-    { titulo: 'Comisión por venta', valores: porNivel((n) => `${CAPACIDAD_RETADOR[n].comisionPct} %`) },
-    { titulo: 'Plantillas de tienda', valores: porNivel(() => 'Las 15') },
-  ];
-  if (producto === 'retador') return rt;
-  if (producto === 'dropshippilot') return dp;
-  return [...rt, ...dp];
+  if (producto === 'retador') return deRt;
+  if (producto === 'dropshippilot') return deDp;
+  return [...deRt, ...deDp];
 }

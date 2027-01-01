@@ -158,6 +158,7 @@
     --p-menta-texto: 166 72% 62%;
     --p-azul: 217 91% 60%;
     --p-azul-texto: 213 94% 76%;
+    --p-azul-fuerte: 221 83% 53%;
     --p-violeta: 258 88% 66%;
     --p-violeta-texto: 256 92% 82%;
   }
@@ -171,6 +172,7 @@
     --p-menta-texto: 170 80% 24%;
     --p-azul: 221 83% 53%;
     --p-azul-texto: 224 76% 40%;
+    --p-azul-fuerte: 224 76% 48%;
     --p-violeta: 262 72% 56%;
     --p-violeta-texto: 263 70% 40%;
   }

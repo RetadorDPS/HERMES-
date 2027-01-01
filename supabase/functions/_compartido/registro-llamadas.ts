@@ -61,6 +61,34 @@ export function origenValido(o: unknown): string {
   return (ORIGENES as readonly string[]).includes(String(o)) ? String(o) : 'otro';
 }
 
+/**
+ * Origen cuando quien llama no lo dice (las funciones desplegadas hoy no lo mandan): se deduce de la acción SOLO si es inequívoca.
+ *  · `refrescar` solo la pide el vigilante; `importar`, la importación; `buscar` y `buscar_foto`, el vendedor (en la app o con el asistente).
+ *  · `detalle`, `envio` y `envio_variantes` las piden tanto el vendedor como el vigilante: quedan en «otro» (sin identificar).
+ */
+const ORIGEN_POR_ACCION: Record<string, string> = { refrescar: 'vigilante', importar: 'importar', buscar: 'usuario', buscar_foto: 'usuario' };
+export function origenDe(accion: string, declarado: unknown): string {
+  const d = origenValido(declarado);
+  return d !== 'otro' ? d : (ORIGEN_POR_ACCION[accion] ?? 'otro');
+}
+
+/** Cliente mínimo de la base (Supabase u otro con `rpc`). */
+type ClienteRpc = { rpc: (f: string, a: Record<string, unknown>) => PromiseLike<{ error: unknown }> };
+
+/**
+ * Guarda el registro DESPUÉS de responder (`EdgeRuntime.waitUntil`), para no añadir espera a quien llamó. Sin llamadas al proveedor no
+ * crea cliente ni escribe nada. Si la escritura falla, lo deja anotado en los registros del servidor; nunca cambia la respuesta.
+ */
+export async function guardarAlTerminar(registro: RegistroLlamadas, crearCliente: () => ClienteRpc): Promise<void> {
+  if (registro.vacio) return;
+  const trabajo = registro.volcar(crearCliente()).then((ok) => {
+    if (!ok) console.warn('registro_llamadas: no se pudo guardar', registro.proveedor, registro.total);
+  });
+  const entorno = (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime;
+  if (entorno?.waitUntil) entorno.waitUntil(trabajo);
+  else await trabajo;
+}
+
 export class RegistroLlamadas {
   private anotaciones: Anotacion[] = [];
   private cuenta: { total: number; usadosHoy: number; vistoEn: string } | null = null;
@@ -68,7 +96,7 @@ export class RegistroLlamadas {
 
   fijarContexto(accion: string, origen: unknown) {
     this.accion = String(accion || 'desconocida').slice(0, 40);
-    this.origen = origenValido(origen);
+    this.origen = origenDe(this.accion, origen);
   }
 
   anotar(a: Anotacion) {
@@ -81,6 +109,10 @@ export class RegistroLlamadas {
     const total = Number(i?.total);
     const usados = Number(i?.usedToday);
     if (Number.isFinite(total) && total > 0 && Number.isFinite(usados) && usados >= 0) this.cuenta = { total, usadosHoy: usados, vistoEn: this.ahora().toISOString() };
+  }
+
+  get vacio(): boolean {
+    return !this.anotaciones.length && !this.cuenta;
   }
 
   get total(): number {
@@ -106,8 +138,8 @@ export class RegistroLlamadas {
   }
 
   /** Vuelca a la base con un cliente de Supabase (o cualquier objeto con `rpc`). Nunca lanza. */
-  async volcar(cliente: { rpc: (f: string, a: Record<string, unknown>) => PromiseLike<{ error: unknown }> }): Promise<boolean> {
-    if (!this.anotaciones.length && !this.cuenta) return true;
+  async volcar(cliente: ClienteRpc): Promise<boolean> {
+    if (this.vacio) return true;
     try {
       const r = await cliente.rpc('registrar_llamadas_proveedor', { p_filas: this.filas(), p_cuenta: this.cuenta ? { proveedor: this.proveedor, ...this.cuenta } : null });
       return !r.error;

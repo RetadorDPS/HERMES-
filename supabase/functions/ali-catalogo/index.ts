@@ -26,7 +26,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 import { compararVariantes, vigilarVariantes } from "./cambios.ts";
 import { guardarListado } from "./catalogo-guardar.ts";
 import { envioExactoDeVariante, varianteDe } from "./opciones-envio.ts";
-import { RegistroLlamadas } from "./registro-llamadas.ts";
+import { guardarAlTerminar, RegistroLlamadas } from "./registro-llamadas.ts";
 
 const GATEWAY = "https://api-sg.aliexpress.com/sync";
 const PROVEEDOR = "ALIEXPRESS";
@@ -1110,6 +1110,6 @@ Deno.serve(async (req) => {
   try {
     return await atender(req, registro);
   } finally {
-    await registro.volcar(createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } }));
+    await guardarAlTerminar(registro, () => createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } }) as any);
   }
 });

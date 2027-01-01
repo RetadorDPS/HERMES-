@@ -22,7 +22,7 @@ import { compararVariantes, vigilarVariantes } from "./cambios.ts";
 import { guardarListado } from "./catalogo-guardar.ts";
 import { envioExactoDeVariante, varianteDe } from "./opciones-envio.ts";
 import { stockPorOrigen } from "./retador-stock.ts";
-import { RegistroLlamadas } from "./registro-llamadas.ts";
+import { guardarAlTerminar, RegistroLlamadas } from "./registro-llamadas.ts";
 
 const BASE = "https://developers.cjdropshipping.com/api2.0/v1";
 const PROVEEDOR = "CJ_DROPSHIPPING";
@@ -851,6 +851,6 @@ Deno.serve(async (req) => {
   try {
     return await atender(req, registro);
   } finally {
-    await registro.volcar(createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } }));
+    await guardarAlTerminar(registro, () => createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } }) as any);
   }
 });

@@ -4,7 +4,8 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CAPACIDAD_DP, CAPACIDAD_RETADOR, NIVELES, PRECIO_MENSUAL, ahorroConjunto, nivelDePlanServidor, precio, puntosClave, filasComparacion } from '../../src/lib/planes/catalogo-2027';
+import { readFileSync } from 'node:fs';
+import { CAPACIDAD_DP, CAPACIDAD_RETADOR, INCLUIDO_EN_TODOS, LEMA, NIVELES, PRECIO_MENSUAL, ahorroConjunto, beneficios, conservaDe, conservaPct, nivelDePlanServidor, precio } from '../../src/lib/planes/catalogo-2027';
 
 test('precios de lanzamiento propuestos (USD/mes)', () => {
   assert.deepEqual(PRECIO_MENSUAL.dropshippilot, { gratis: 0, starter: 7.99, pro: 14.99, premium: 29.99 });
@@ -49,12 +50,35 @@ test('mapa del plan del servidor: TRIAL es Gratis y A medida nunca se convierte 
   assert.equal(nivelDePlanServidor('LOQUESEA'), null);
 });
 
-test('textos sin jerga ni promesas de frecuencia', () => {
-  for (const prod of ['ambas', 'dropshippilot', 'retador'] as const) {
-    for (const n of NIVELES) {
-      const t = puntosClave(prod, n).join(' ');
-      assert.doesNotMatch(t, /\b(GB|API|token|cada \d+ (min|h))\b/i);
-    }
-    assert.ok(filasComparacion(prod).length >= 3);
+test('comisión aprobada: el vendedor conserva 80/85/88/90 % del margen de importados (comisión 20/15/12/10)', () => {
+  assert.deepEqual(NIVELES.map((n) => CAPACIDAD_RETADOR[n].comisionPct), [20, 15, 12, 10]);
+  assert.deepEqual(NIVELES.map(conservaPct), [80, 85, 88, 90]);
+  assert.deepEqual(NIVELES.map((n) => conservaDe(20, n)), [16, 17, 17.6, 18], 'ejemplo de la coordinación: margen de 20 USD');
+});
+
+test('cada nivel enseña TODAS sus cifras, en el mismo orden de temas', () => {
+  for (const n of NIVELES) {
+    const dp = CAPACIDAD_DP[n];
+    const cifras = beneficios('dropshippilot', n).flatMap((g) => g.puntos.map((p) => p.cifra));
+    assert.deepEqual(cifras, [dp.paginasNuevasMes, dp.paginasPorBusqueda, dp.importacionesMes, dp.tanda, dp.cotizacionesMes, dp.fichasMes, dp.activos, dp.vigilados].map(String));
+    assert.deepEqual(beneficios('ambas', n), [...beneficios('retador', n), ...beneficios('dropshippilot', n)]);
+    assert.deepEqual(beneficios('ambas', n).map((g) => g.tema), beneficios('ambas', 'gratis').map((g) => g.tema));
   }
+  assert.deepEqual(NIVELES.map((n) => beneficios('retador', n)[0].puntos[0].cifra), ['20', '50', '150', '500']);
+});
+
+test('la pantalla no esconde nada: sin «Ver más», desplegables ni listas recortadas', () => {
+  const pantalla = readFileSync(new URL('../../src/components/planes/planes-2027.tsx', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.doesNotMatch(pantalla, /Ver más|Ver menos|<details|<summary|line-clamp|truncate|\.slice\(/);
+});
+
+test('textos sin jerga ni promesas: ni «ilimitado», ni frecuencias, ni ganancias', () => {
+  const todo = [
+    ...Object.values(LEMA).flatMap((l) => Object.values(l)),
+    ...Object.values(INCLUIDO_EN_TODOS).flat().map((x) => x.texto),
+    ...(['ambas', 'dropshippilot', 'retador'] as const).flatMap((p) => NIVELES.flatMap((n) => beneficios(p, n).flatMap((g) => g.puntos.map((b) => b.texto)))),
+  ].join(' ');
+  assert.doesNotMatch(todo, /\b(GB|API|token|ilimitad\w+|garantiza\w*|cada \d+ (min|h)|beneficio neto)\b/i);
+  // DropshipPilot solo no promete nada de la comisión de Retador
+  assert.doesNotMatch(Object.values(LEMA.dropshippilot).join(' '), /comisi[oó]n|margen/i);
 });

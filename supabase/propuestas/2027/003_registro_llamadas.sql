@@ -1,4 +1,4 @@
--- PROPUESTA (NO APLICADA). Registro agregado de las llamadas FÍSICAS a los proveedores, por día UTC, proveedor, dirección, acción,
+-- AUTORIZADA por Daniel (acto A3, docs/ORDEN_FINAL_PUBLICACION_DP_2027.md). Registro agregado de las llamadas FÍSICAS a los proveedores, por día UTC, proveedor, dirección, acción,
 -- origen y resultado. Lo escribe solo el servidor (`_compartido/registro-llamadas.ts`) con una llamada por petición.
 -- Sin datos personales, consultas ni claves. Sirve para saber QUÉ gasta la cuota (el pico de AliExpress del 21–25/12/2026 no se pudo
 -- explicar porque esto no existía) y para el panel de consumo de Administración.
@@ -10,6 +10,7 @@ create table if not exists public."LlamadaProveedorDia" (
   origen     text not null,
   resultado  text not null check (resultado in ('ok', 'error', 'limite')),
   llamadas   integer not null default 0 check (llamadas >= 0),
+  -- Puntos de CJ ESTIMADOS con su tabla pública (10 casi todo, 50 la búsqueda). El dato exacto de la cuenta está en "CuentaProveedorEstado"
   puntos     integer check (puntos is null or puntos >= 0),
   ms_total   bigint not null default 0,
   ms_max     integer not null default 0,
@@ -28,10 +29,10 @@ revoke all on public."LlamadaProveedorDia", public."CuentaProveedorEstado" from 
 -- Solo el administrador lo lee desde la app (panel de consumo)
 drop policy if exists "llamadas_solo_admin" on public."LlamadaProveedorDia";
 create policy "llamadas_solo_admin" on public."LlamadaProveedorDia" for select to authenticated
-  using (exists (select 1 from public."User" u where u.id = auth.uid()::text and u.role = 'ADMIN'));
+  using (private.es_admin());
 drop policy if exists "cuenta_solo_admin" on public."CuentaProveedorEstado";
 create policy "cuenta_solo_admin" on public."CuentaProveedorEstado" for select to authenticated
-  using (exists (select 1 from public."User" u where u.id = auth.uid()::text and u.role = 'ADMIN'));
+  using (private.es_admin());
 grant select on public."LlamadaProveedorDia", public."CuentaProveedorEstado" to authenticated;
 
 create or replace function public.registrar_llamadas_proveedor(p_filas jsonb, p_cuenta jsonb default null)
