@@ -1,5 +1,8 @@
 # Orden final de Daniel — publicación de DropshipPilot y presentación comercial
 
+> **ADENDA FINAL DP4 AUTORIZADA POR DANIEL (01/01/2027):** DP1–DP3 ya hechos. Leer y ejecutar [ORDEN_FINAL_COMPATIBILIDAD_DP_2027.md](ORDEN_FINAL_COMPATIBILIDAD_DP_2027.md), que autoriza por acto la compatibilidad inactiva, B1–B5 con condiciones y comprobación de medición. La autorización no incluye activación 2027, cobros, cambios de derechos, gasto, A5/A6 adicionales, 004 o despliegue completo. No repetir A2/A3/A4 ya hechos.
+
+
 > **APROBACIÓN VIGENTE DE DANIEL (01/01/2027).** Leer y ejecutar [COORDINACION_TRES_CLAUDE_2027.md](COORDINACION_TRES_CLAUDE_2027.md). Daniel aprueba la construcción y el cierre en paralelo: 20/15/12/10% de comisión importados sobre margen contractual (80/85/88/90% retenido), 0% venta propia directa, piloto voluntario 3% de propios atribuibles y 10% primera cita elegible captada. Sustituye porcentajes y pausas comerciales antiguas de este documento. Oferta y procesos aún no activos; respetar permisos específicos y pruebas. No activar cobros ni cambiar los contratos actuales. DP publica corte A2 y medición A3/A4/A6 condicionada; B y C trabajan en Retador en ramas propias, sin esperar al conector.
 
 
