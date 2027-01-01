@@ -1,5 +1,10 @@
 # Revisión de comisiones y mercado · Retador + DropshipPilot 2027
 
+**APROBACIÓN VIGENTE DE DANIEL (01/01/2027).** Leer y ejecutar [COORDINACION_TRES_CLAUDE_2027.md](COORDINACION_TRES_CLAUDE_2027.md). Daniel aprueba la construcción y el cierre en paralelo: 20/15/12/10% de comisión importados sobre margen contractual (80/85/88/90% retenido), 0% venta propia directa, piloto voluntario 3% de propios atribuibles y 10% primera cita elegible captada. Sustituye porcentajes y pausas comerciales antiguas de este documento. Oferta y procesos aún no activos; respetar permisos específicos y pruebas. No activar cobros ni cambiar los contratos actuales. DP publica corte A2 y medición A3/A4/A6 condicionada; B y C trabajan en Retador en ramas propias, sin esperar al conector.
+
+Las adendas anteriores se mantienen como historial de cómo se llegó a la escala aprobada.
+
+
 ## ADENDA PRIORITARIA — Daniel no aprueba la escala anterior (01/01/2027)
 Daniel expresa que 10/7/5/3 deja demasiado poco a Retador y que, si se deja a toda venta propia y servicio sin comisión, los ingresos dependerían casi exclusivamente de suscripciones. **No implementar ni publicar 90/93/95/97 como propuesta acordada.** Tampoco la alternativa nueva se considera aprobada. Conservar diseño comercial y autorización técnica existente en DP con sus límites; no iniciar cobros, SQL, despliegues adicionales ni cambiar condiciones activas desde este análisis.
 
