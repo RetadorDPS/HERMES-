@@ -1,5 +1,10 @@
 # CLAUDE.md — Hermes (DropshipPilot)
 
+## ORDEN MÁS RECIENTE: DP4 compatibilidad inactiva autorizada
+
+Daniel autoriza el último despliegue de compatibilidad. Ejecutar [docs/ORDEN_FINAL_COMPATIBILIDAD_DP_2027.md](docs/ORDEN_FINAL_COMPATIBILIDAD_DP_2027.md) ahora, sin volver a solicitar permiso para los actos allí delimitados. DP1–DP3 completados. B1–B5 por separado (B5 condicionado); preservar todas las cuentas legado, nunca activar oferta, cobros, modificación de derechos ni gasto, no publicar rama entera. Comprobar medición sin llamadas adicionales, devolver pruebas/versiones y relevo y cerrar esta etapa.
+
+
 ## Orden vigente: cierre DP en paralelo con Retador
 
 **Ejecutar ahora** [docs/COORDINACION_TRES_CLAUDE_2027.md](docs/COORDINACION_TRES_CLAUDE_2027.md), rol DP. Daniel aprueba la nueva escala 20/15/12/10 sobre margen contractual y la construcción de modelos de captación en RT; publicada solamente la propuesta DP, no nuevas condiciones vigentes. Cerrar DP1 visual, DP2 medición autorizada y DP3 relevo. Primer despliegue cuanto antes, continuar hasta terminar y documentar. B/C avanzan en RT sin depender de Supabase DP.
