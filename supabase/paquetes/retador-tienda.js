@@ -993,6 +993,24 @@ function planificarSincronizacion(e) {
   return plan;
 }
 
+// supabase/functions/_compartido/plan-conjunto.ts
+var LEGADO = { gratis: "TRIAL", pro: "STARTER", premium: "PRO" };
+var OFERTA_2027 = { gratis: "TRIAL", starter: "STARTER", pro: "PRO", premium: "PREMIUM" };
+function planDesdeRetador(vendedor) {
+  if (!vendedor || vendedor.plan_conjunto !== true) return null;
+  const nombre = String(vendedor.plan ?? "").trim().toLowerCase();
+  if (vendedor.oferta_version === "2027-01") {
+    const plan2 = OFERTA_2027[nombre];
+    return plan2 ? { plan: plan2, version: "2027-01" } : null;
+  }
+  const plan = LEGADO[nombre];
+  return plan ? { plan, version: "legado" } : null;
+}
+function sePuedeAplicar(actual) {
+  if (actual.plan === "ENTERPRISE") return false;
+  return actual.planOrigen === "RETADOR" || actual.plan === "TRIAL" || actual.plan === "GRATIS";
+}
+
 // supabase/functions/retador-tienda/index.ts
 var CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -1029,15 +1047,14 @@ async function secretoCliente() {
   const r = await servicio.rpc("leer_secreto_retador", { p_nombre: "retador_cliente_secreto" });
   return !r.error && typeof r.data === "string" && r.data.length >= 32 ? r.data : null;
 }
-var PLAN_EQUIVALENTE = { gratis: "TRIAL", pro: "STARTER", premium: "PRO" };
 async function aplicarPlanConjunto(uid, vendedor, simulada) {
   if (simulada) return;
   const { data: u } = await servicio.from("User").select('plan,"planOrigen","planElegidoEn"').eq("id", uid).maybeSingle();
   if (!u) return;
-  const equivalente = PLAN_EQUIVALENTE[String(vendedor?.plan ?? "").toLowerCase()];
-  if (vendedor?.plan_conjunto === true && equivalente) {
-    if (u.planOrigen === "RETADOR" || u.plan === "TRIAL") {
-      await servicio.from("User").update({ plan: equivalente, planOrigen: "RETADOR", planElegidoEn: u.planElegidoEn ?? ahora() }).eq("id", uid);
+  const equivalente = planDesdeRetador(vendedor);
+  if (equivalente) {
+    if (sePuedeAplicar(u)) {
+      await servicio.from("User").update({ plan: equivalente.plan, planOrigen: "RETADOR", planElegidoEn: u.planElegidoEn ?? ahora(), ...equivalente.version !== "legado" ? { planVersion: equivalente.version } : {} }).eq("id", uid);
     }
   } else if (u.planOrigen === "RETADOR") {
     await servicio.from("User").update({ plan: "TRIAL", planOrigen: "PROPIO" }).eq("id", uid);
@@ -1585,8 +1602,18 @@ function preciosPaisDe(previo, hoyPorSku, tarifas) {
   };
   return { paises, previos, calcular };
 }
+async function comprobarTopeActivos(uid) {
+  const r = await servicio.rpc("capacidad_de_usuario", { p_user: uid });
+  const tope = r.error ? null : r.data?.activos;
+  if (typeof tope !== "number") return;
+  const { count } = await servicio.from("Product").select("id", { count: "exact", head: true }).eq("userId", uid).not("storeProductId", "is", null).in("status", ["ACTIVE", "PAUSED", "OUT_OF_STOCK", "DRAFT"]);
+  if ((count ?? 0) >= tope) {
+    throw new ErrorApp("tope_activos", `Tu plan permite ${tope} productos activos con DropshipPilot y ya los tienes. Elimina alguno o sube de plan para publicar más.`, { tope, activos: count ?? 0 });
+  }
+}
 async function accionPublicar(uid, cuerpo) {
   const tienda = await tiendaPropia(uid, cuerpo.storeId);
+  await comprobarTopeActivos(uid);
   const cfg = await conRetador(tienda, "config");
   await guardarConfig(tienda, cfg);
   const tarifas = tarifasDeConfig(cfg);

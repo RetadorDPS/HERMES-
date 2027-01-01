@@ -47,19 +47,48 @@ const COTIZACION_VIGENTE_MS = 7 * 24 * 3_600_000; // una cotización de menos de
 const MAX_PAISES = 12;
 const TURNO_SEGUNDOS = 120;
 
-const NOMBRE_ACCION: Record<string, string> = { FICHA: "completar fichas", COTIZACION_ENVIO: "cotizar envíos", BUSQUEDA: "buscar en los proveedores", IMPORTACION: "añadir productos" };
+const NOMBRE_ACCION: Record<string, string> = { FICHA: "completar fichas", COTIZACION_ENVIO: "cotizar envíos", BUSQUEDA: "buscar en los proveedores", PAGINA: "ver páginas nuevas de resultados", IMPORTACION: "añadir productos" };
 const CACHE_BUSQUEDA_MS = 24 * 3_600_000;
 const PAGINAS_BUSQUEDA = 15; // tope absoluto de páginas por búsqueda; cada plan tiene el suyo en `PlanCapacidad`. Solo la primera gasta cupo
 /** Lo que el plan deja hacer a la vez (tabla `PlanCapacidad`); sin límite = lo máximo de la app. */
 const CAPACIDAD_SIN_LIMITE = { productosPorTanda: 20, paginasPorBusqueda: PAGINAS_BUSQUEDA };
-async function capacidadDe(plan: string, sinLimite: boolean) {
+/**
+ * Capacidad de la cuenta. Planes 2027 (PROPUESTA, `supabase/propuestas/2027`): si existe `capacidad_de_usuario`, manda la versión de la
+ * oferta de cada cuenta (legado = lo de hoy; 2027-01 = la oferta nueva, con activos y vigilados). Si la función no existe todavía en la
+ * base, se lee `PlanCapacidad` como siempre: este código se puede desplegar antes o después de la migración sin cambiar nada.
+ */
+async function capacidadDe(plan: string, sinLimite: boolean, uid?: string): Promise<{ productosPorTanda: number; paginasPorBusqueda: number; version?: string; plan?: string; activos?: number | null; vigilados?: number | null }> {
   if (sinLimite) return CAPACIDAD_SIN_LIMITE;
+  if (uid) {
+    const v = await servicio.rpc("capacidad_de_usuario", { p_user: uid });
+    const c: any = v.error ? null : v.data;
+    if (c && typeof c.paginasPorBusqueda === "number") {
+      return {
+        productosPorTanda: Math.min(Number(c.productosPorTanda ?? 5), CAPACIDAD_SIN_LIMITE.productosPorTanda),
+        paginasPorBusqueda: Math.min(Number(c.paginasPorBusqueda), PAGINAS_BUSQUEDA),
+        version: String(c.version ?? "legado"),
+        plan: typeof c.plan === "string" ? c.plan : undefined,
+        activos: typeof c.activos === "number" ? c.activos : null,
+        vigilados: typeof c.vigilados === "number" ? c.vigilados : null,
+      };
+    }
+  }
   const { data } = await servicio.from("PlanCapacidad").select("productosPorTanda,paginasPorBusqueda").eq("plan", plan).maybeSingle();
   // Sin fila para el plan: lo más prudente (lo del plan de prueba)
   return {
     productosPorTanda: Math.min(Number(data?.productosPorTanda ?? 5), CAPACIDAD_SIN_LIMITE.productosPorTanda),
     paginasPorBusqueda: Math.min(Number(data?.paginasPorBusqueda ?? 3), PAGINAS_BUSQUEDA),
   };
+}
+/** Gasta (o no) una página nueva de resultados en el servidor. Cae a lo de hoy si la función de la oferta 2027 no está en la base. */
+async function consumirPagina(uid: string, pagina: number): Promise<{ error: boolean; datos: any; tipo: string | null }> {
+  const r = await servicio.rpc("consumir_pagina", { p_user: uid, p_pagina: pagina });
+  if (!r.error) return { error: false, datos: r.data, tipo: (r.data as any)?.tipo ?? null };
+  const noExiste = /consumir_pagina|PGRST202|42883|could not find/i.test(`${r.error.code ?? ""} ${r.error.message ?? ""}`);
+  if (!noExiste) return { error: true, datos: null, tipo: null };
+  if (pagina !== 1) return { error: false, datos: { permitido: true, sinGasto: true }, tipo: null };
+  const c = await servicio.rpc("consumir_cuota", { p_user: uid, p_tipo: "BUSQUEDA", p_cantidad: 1 });
+  return { error: Boolean(c.error), datos: c.data, tipo: "BUSQUEDA" };
 }
 const normalizarBusqueda = (t: string) => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().slice(0, 80);
 
@@ -143,7 +172,11 @@ Deno.serve(async (req) => {
 
   /* ───────── uso: plan, límites y lo gastado ───────── */
   if (accion === "uso") {
-    const { data: limites } = await servicio.from("PlanLimite").select("tipo,ventana,limiteVentana,limiteDia").eq("plan", yo.plan);
+    // Oferta 2027 (propuesta): una cuenta en otra versión que 'legado' lee sus límites de `PlanOferta`; si no, los de hoy
+    const cap = await capacidadDe(yo.plan, sinLimite, uid);
+    const { data: limites } = cap.version && cap.version !== "legado"
+      ? await servicio.from("PlanOferta").select("tipo,ventana,limiteVentana,limiteDia").eq("version", cap.version).eq("plan", cap.plan ?? yo.plan)
+      : await servicio.from("PlanLimite").select("tipo,ventana,limiteVentana,limiteDia").eq("plan", yo.plan);
     const ahora = new Date();
     const mes = `M:${ahora.toISOString().slice(0, 7)}`;
     const dia = `D:${ahora.toISOString().slice(0, 10)}`;
@@ -155,7 +188,7 @@ Deno.serve(async (req) => {
       const usadoDia = (usos ?? []).find((u: any) => u.tipo === l.tipo && u.clave === dia)?.usado ?? 0;
       detalle[l.tipo as string] = { ventana: l.ventana, limiteVentana: l.limiteVentana, usadoVentana, limiteDia: l.limiteDia, usadoDia, restanteVentana: Math.max(0, l.limiteVentana - usadoVentana), restanteDia: Math.max(0, l.limiteDia - usadoDia) };
     }
-    return responder({ ok: true, plan: yo.plan, ilimitado: sinLimite, limites: detalle, capacidad: await capacidadDe(yo.plan, sinLimite) });
+    return responder({ ok: true, plan: cap.plan ?? yo.plan, version: cap.version ?? "legado", ilimitado: sinLimite, limites: detalle, capacidad: cap });
   }
 
   /* ───────── elegir_plan: paso obligatorio al registrarse. Hoy solo se puede elegir el plan Gratis (Prueba); Pro y Premium se contratan en Retador (plan conjunto) ───────── */
@@ -171,7 +204,7 @@ Deno.serve(async (req) => {
     if (!FUNCION_DE_PROVEEDOR[proveedor]) return responder({ ok: false, codigo: "datos_invalidos", error: "Elige CJ o AliExpress" });
     const palabra = String(cuerpo?.palabra ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
     if (palabra.length < 2) return responder({ ok: false, codigo: "datos_invalidos", error: "Escribe al menos 2 letras para buscar" });
-    const paginasMax = (await capacidadDe(yo.plan, sinLimite)).paginasPorBusqueda;
+    const paginasMax = (await capacidadDe(yo.plan, sinLimite, uid)).paginasPorBusqueda;
     const pagina = Math.max(1, Math.floor(Number(cuerpo?.pagina ?? 1)) || 1);
     if (pagina > paginasMax) return responder({ ok: false, codigo: "cuota", error: `Tu plan muestra hasta ${paginasMax} páginas por búsqueda. Prueba con otras palabras o sube de plan para ver más resultados.` });
     // Orden común (cada proveedor lo traduce a su manera): relevancia · ventas · precio_mayor · precio_menor
@@ -202,18 +235,24 @@ Deno.serve(async (req) => {
     const turno = await servicio.rpc("tomar_turno_proveedor", { p_proveedor: proveedor, p_segundos: 60 });
     if (turno.error || turno.data !== true) return responder({ ok: false, codigo: "ocupado", error: "Hay otra consulta a ese proveedor en curso. Espera unos segundos y vuelve a intentarlo (no se ha gastado nada de tu cupo)." });
     let gastado = false;
+    let tipoGastado = "BUSQUEDA";
     try {
-      if (!sinLimite && pagina === 1) {
-        const c = await servicio.rpc("consumir_cuota", { p_user: uid, p_tipo: "BUSQUEDA", p_cantidad: 1 });
+      // Cada página que NO sale de la memoria pasa por el contador del servidor. Legado (hoy): solo la página 1 gasta 1 BUSQUEDA.
+      // Oferta 2027 (propuesta): cada página nueva gasta 1 PAGINA. Si `consumir_pagina` aún no existe en la base, se hace como hoy.
+      if (!sinLimite) {
+        const c = await consumirPagina(uid, pagina);
         if (c.error) return responder({ ok: false, codigo: "cuota", error: "No se pudo comprobar tu límite. Inténtalo de nuevo en un momento." });
-        if (!(c.data as any)?.permitido) return responder({ ok: false, codigo: "cuota", error: mensajeDeCuota("BUSQUEDA", c.data), cuota: c.data });
-        gastado = true;
+        if (!c.datos?.permitido) {
+          if (c.datos?.motivo === "paginas") return responder({ ok: false, codigo: "cuota", error: `Tu plan muestra hasta ${c.datos.paginasPorBusqueda} páginas por búsqueda. Prueba con otras palabras o sube de plan para ver más resultados.`, cuota: c.datos });
+          return responder({ ok: false, codigo: "cuota", error: mensajeDeCuota(c.tipo ?? "BUSQUEDA", c.datos), cuota: c.datos });
+        }
+        if (c.tipo && !c.datos?.sinGasto) { gastado = true; tipoGastado = c.tipo; }
       }
       const r: any = await llamarProveedor(proveedor, { accion: "buscar", palabra, pagina, tamano: 24, orden });
       const llamadasReales = Number(r?.llamadasACj ?? r?.llamadasAAliExpress ?? 0);
       if (llamadasReales > 0) await servicio.rpc("sumar_llamadas_proveedor", { p_proveedor: proveedor, p_llamadas: llamadasReales, p_rechazos: r?.ok ? 0 : 1 });
       if (!r?.ok) {
-        if (gastado) await servicio.rpc("devolver_cuota", { p_user: uid, p_tipo: "BUSQUEDA", p_cantidad: 1 });
+        if (gastado) await servicio.rpc("devolver_cuota", { p_user: uid, p_tipo: tipoGastado, p_cantidad: 1 });
         gastado = false;
         return responder({ ...respuestaPublica(r, esAdmin), ok: false, codigo: "proveedor", devuelto: true, ...(esAdmin && r?.forma ? { forma: r.forma } : {}) });
       }
@@ -226,7 +265,7 @@ Deno.serve(async (req) => {
       await servicio.from("BusquedaProveedor").delete().lt("creadoEn", new Date(Date.now() - 2 * 86_400_000).toISOString());
       return await publica(guardar, { gastado: gastado ? 1 : 0, desdeCache: false, ...(esAdmin && !guardar.resultados.length && r?.forma ? { forma: r.forma } : {}) });
     } catch (e) {
-      if (gastado) await servicio.rpc("devolver_cuota", { p_user: uid, p_tipo: "BUSQUEDA", p_cantidad: 1 });
+      if (gastado) await servicio.rpc("devolver_cuota", { p_user: uid, p_tipo: tipoGastado, p_cantidad: 1 });
       console.error("acciones-usuario", accion, (e as Error)?.message);
       return responder({ ok: false, codigo: "error_interno", error: "El proveedor no respondió a tiempo. No se ha gastado nada de tu cupo; inténtalo de nuevo más tarde." });
     } finally {

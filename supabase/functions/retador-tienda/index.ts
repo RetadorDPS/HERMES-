@@ -49,6 +49,7 @@ import { resenasParaRetador } from "./resenas.ts";
 import { envioParaRetador, huellaEnvio, type EnvioParaRetador } from "./retador-envio.ts";
 import { enviosExactosDeVariante, envioExactoDeVariante, metodosOfrecidos, opcionesQueCompensan, opcionesValidas } from "./opciones-envio.ts";
 import { huellaResenas, planificarSincronizacion, preciosPaisDistintos } from "./retador-sync.ts";
+import { planDesdeRetador, sePuedeAplicar } from "./plan-conjunto.ts";
 import { decidirPrecioAuto } from "./retador-precio-auto.ts";
 import { reglaDeFila } from "./reglas-precio.ts";
 
@@ -97,21 +98,19 @@ async function secretoCliente(): Promise<string | null> {
 }
 
 /**
- * Plan conjunto (contrato 1.6): si Retador dice `plan_conjunto: true`, el plan de Retador manda y esta app no cobra a esa cuenta;
- * las herramientas son las del plan equivalente de aquí (Gratis → Prueba, Pro → Starter, Premium → Pro) y no se regala más.
- * Si deja de ser conjunto (o se desvincula) y el plan venía de Retador, se vuelve a Prueba. Si no es conjunto, cada app cobra lo suyo.
+ * Plan conjunto: si Retador dice `plan_conjunto: true`, el plan de Retador manda y esta app no cobra a esa cuenta. La equivalencia vive
+ * en `_compartido/plan-conjunto.ts` (contrato 1.6 de hoy y la oferta 2027 solo si Retador la anuncia). No se regala más de lo contratado
+ * ni se baja un plan propio más alto; si deja de ser conjunto (o se desvincula) y el plan venía de Retador, se vuelve al plan gratuito.
  */
-const PLAN_EQUIVALENTE: Record<string, string> = { gratis: "TRIAL", pro: "STARTER", premium: "PRO" };
-
 async function aplicarPlanConjunto(uid: string, vendedor: any, simulada: boolean) {
   if (simulada) return;
   const { data: u } = await servicio.from("User").select("plan,\"planOrigen\",\"planElegidoEn\"").eq("id", uid).maybeSingle();
   if (!u) return;
-  const equivalente = PLAN_EQUIVALENTE[String(vendedor?.plan ?? "").toLowerCase()];
-  if (vendedor?.plan_conjunto === true && equivalente) {
-    // Si el usuario tiene un plan propio más alto contratado aquí, no se le baja; solo se le cambia lo que ya venía de Retador o era Prueba
-    if (u.planOrigen === "RETADOR" || u.plan === "TRIAL") {
-      await servicio.from("User").update({ plan: equivalente, planOrigen: "RETADOR", planElegidoEn: u.planElegidoEn ?? ahora() }).eq("id", uid);
+  const equivalente = planDesdeRetador(vendedor);
+  if (equivalente) {
+    if (sePuedeAplicar(u)) {
+      // La versión de la oferta solo se escribe cuando no es la de hoy (la columna existe solo tras la migración de la oferta 2027)
+      await servicio.from("User").update({ plan: equivalente.plan, planOrigen: "RETADOR", planElegidoEn: u.planElegidoEn ?? ahora(), ...(equivalente.version !== "legado" ? { planVersion: equivalente.version } : {}) }).eq("id", uid);
     }
   } else if (u.planOrigen === "RETADOR") {
     await servicio.from("User").update({ plan: "TRIAL", planOrigen: "PROPIO" }).eq("id", uid);
@@ -796,8 +795,24 @@ function preciosPaisDe(previo: any, hoyPorSku: Map<string, VariantePreparada>, t
   return { paises, previos, calcular };
 }
 
+/**
+ * Oferta 2027 (PROPUESTA, `supabase/propuestas/2027`): cuántos productos activos puede tener la cuenta con DropshipPilot.
+ * Solo rige si la base tiene `capacidad_de_usuario` y la cuenta está en una versión con tope (legado = sin tope propio, como hoy).
+ * Se comprueba ANTES de llamar a nadie: nunca se cobra ni se publica algo que luego haya que retirar.
+ */
+async function comprobarTopeActivos(uid: string) {
+  const r = await servicio.rpc("capacidad_de_usuario", { p_user: uid });
+  const tope = r.error ? null : (r.data as any)?.activos;
+  if (typeof tope !== "number") return;
+  const { count } = await servicio.from("Product").select("id", { count: "exact", head: true }).eq("userId", uid).not("storeProductId", "is", null).in("status", ["ACTIVE", "PAUSED", "OUT_OF_STOCK", "DRAFT"]);
+  if ((count ?? 0) >= tope) {
+    throw new ErrorApp("tope_activos", `Tu plan permite ${tope} productos activos con DropshipPilot y ya los tienes. Elimina alguno o sube de plan para publicar más.`, { tope, activos: count ?? 0 });
+  }
+}
+
 async function accionPublicar(uid: string, cuerpo: any) {
   const tienda = await tiendaPropia(uid, cuerpo.storeId);
+  await comprobarTopeActivos(uid);
   const cfg = await conRetador(tienda, "config");
   await guardarConfig(tienda, cfg);
   const tarifas = tarifasDeConfig(cfg);
