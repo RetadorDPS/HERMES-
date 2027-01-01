@@ -8,11 +8,9 @@ import { CreditCard } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { obtenerPerfil, obtenerResumen } from '@/lib/real/datos';
 import { planFor } from '@/lib/plans';
-import { TarjetasPlanes } from '@/components/planes/tarjetas-planes';
+import { Planes2027 } from '@/components/planes/planes-2027';
 import { estadoPlan } from '@/lib/real/plan';
 import { PantallaReal, useCarga } from './comun';
-
-const NOMBRE_PLAN: Record<string, string> = { TRIAL: 'Prueba', STARTER: 'Starter', PRO: 'Pro', ENTERPRISE: 'A medida' };
 
 export function FacturacionReal() {
   const { datos, error, cargando, recargar } = useCarga(async () => {
@@ -37,7 +35,7 @@ export function FacturacionReal() {
               </CardDescription>
             </CardHeader>
           </Card>
-          <TarjetasPlanes modo="facturacion" planActual={NOMBRE_PLAN[plan.tier] ?? 'Prueba'} />
+          <Planes2027 modo="facturacion" planServidor={plan.tier} productoInicial={datos.vieneDeRetador ? 'ambas' : 'dropshippilot'} />
         </div>
       )}
     </PantallaReal>

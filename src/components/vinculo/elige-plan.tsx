@@ -12,7 +12,7 @@ import { Alert } from '@/components/ui/alert';
 import { AuthShell } from '@/components/auth/auth-shell';
 import { useSesion } from '@/components/auth/sesion';
 import { BloqueVincular } from '@/components/panel/real/vincular-retador';
-import { TarjetasPlanes } from '@/components/planes/tarjetas-planes';
+import { Planes2027 } from '@/components/planes/planes-2027';
 import { elegirPlanGratis, estadoPlan } from '@/lib/real/plan';
 
 export function ElegirPlan() {
@@ -77,7 +77,7 @@ export function ElegirPlan() {
           </p>
         </header>
         {error && <Alert variant="danger">{error}</Alert>}
-        <TarjetasPlanes modo="elegir" alEmpezarGratis={() => void empezarGratis()} ocupado={ocupado} />
+        <Planes2027 modo="elegir" alEmpezarGratis={() => void empezarGratis()} ocupado={ocupado} />
         <div className="mx-auto max-w-xl space-y-2 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
           <p className="text-[13px] font-medium">¿Ya tienes un plan en Retador?</p>
           <p className="text-[12px] text-muted-foreground">Vincula tu cuenta y tu plan llega solo, sin pagar dos veces.</p>
