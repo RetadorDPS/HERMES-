@@ -993,6 +993,37 @@ function planificarSincronizacion(e) {
   return plan;
 }
 
+// supabase/functions/_compartido/plan-conjunto.ts
+var LEGADO = { gratis: "TRIAL", pro: "STARTER", premium: "PRO" };
+var OFERTA_2027 = { gratis: "TRIAL", starter: "STARTER", pro: "PRO", premium: "PREMIUM" };
+function planDesdeRetador(vendedor) {
+  if (!vendedor || vendedor.plan_conjunto !== true) return null;
+  const nombre = String(vendedor.plan ?? "").trim().toLowerCase();
+  if (vendedor.oferta_version === "2027-01") {
+    const plan2 = OFERTA_2027[nombre];
+    return plan2 ? { plan: plan2, version: "2027-01" } : null;
+  }
+  const plan = LEGADO[nombre];
+  return plan ? { plan, version: "legado" } : null;
+}
+function sePuedeAplicar(actual) {
+  if (actual.plan === "ENTERPRISE") return false;
+  return actual.planOrigen === "RETADOR" || actual.plan === "TRIAL" || actual.plan === "GRATIS";
+}
+function decidirPlanConjunto(actual, vendedor, ofertaAbierta = false) {
+  if (!vendedor || vendedor.plan_conjunto !== true) return actual.planOrigen === "RETADOR" ? { accion: "volver_a_gratis" } : { accion: "nada", motivo: "sin_cambios" };
+  const anunciada = vendedor.oferta_version;
+  if (anunciada !== void 0 && anunciada !== null && anunciada !== "2027-01" && anunciada !== "legado") return { accion: "nada", motivo: "version_desconocida" };
+  const nuevo = planDesdeRetador(vendedor);
+  if (!nuevo) return { accion: "nada", motivo: "nombre_desconocido" };
+  if (nuevo.version !== "legado" && !ofertaAbierta) return { accion: "nada", motivo: "oferta_apagada" };
+  if (!sePuedeAplicar(actual)) return { accion: "nada", motivo: "plan_propio" };
+  const version = actual.planVersion ?? "legado";
+  if (version !== "legado" && nuevo.version === "legado") return { accion: "nada", motivo: "version_anterior" };
+  if (actual.planOrigen === "RETADOR" && actual.plan === nuevo.plan && version === nuevo.version) return { accion: "nada", motivo: "sin_cambios" };
+  return { accion: "aplicar", ...nuevo };
+}
+
 // supabase/functions/retador-tienda/index.ts
 var CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -1029,19 +1060,23 @@ async function secretoCliente() {
   const r = await servicio.rpc("leer_secreto_retador", { p_nombre: "retador_cliente_secreto" });
   return !r.error && typeof r.data === "string" && r.data.length >= 32 ? r.data : null;
 }
-var PLAN_EQUIVALENTE = { gratis: "TRIAL", pro: "STARTER", premium: "PRO" };
 async function aplicarPlanConjunto(uid, vendedor, simulada) {
   if (simulada) return;
-  const { data: u } = await servicio.from("User").select('plan,"planOrigen","planElegidoEn"').eq("id", uid).maybeSingle();
+  const leer = (campos) => servicio.from("User").select(campos).eq("id", uid).maybeSingle();
+  let r = await leer("plan,planOrigen,planElegidoEn,planVersion");
+  if (r.error) r = await leer("plan,planOrigen,planElegidoEn");
+  const u = r.data;
   if (!u) return;
-  const equivalente = PLAN_EQUIVALENTE[String(vendedor?.plan ?? "").toLowerCase()];
-  if (vendedor?.plan_conjunto === true && equivalente) {
-    if (u.planOrigen === "RETADOR" || u.plan === "TRIAL") {
-      await servicio.from("User").update({ plan: equivalente, planOrigen: "RETADOR", planElegidoEn: u.planElegidoEn ?? ahora() }).eq("id", uid);
-    }
-  } else if (u.planOrigen === "RETADOR") {
-    await servicio.from("User").update({ plan: "TRIAL", planOrigen: "PROPIO" }).eq("id", uid);
+  let abierta = false;
+  if (vendedor?.oferta_version === "2027-01") abierta = (await servicio.rpc("oferta_abierta", { p_user: uid, p_version: "2027-01" })).data === true;
+  const d = decidirPlanConjunto(u, vendedor, abierta);
+  if (d.accion === "nada") {
+    if (d.motivo !== "sin_cambios" && d.motivo !== "plan_propio") console.warn("plan_conjunto: se deja como está", d.motivo);
+    return;
   }
+  const cambio = d.accion === "aplicar" ? { plan: d.plan, planOrigen: "RETADOR", planElegidoEn: u.planElegidoEn ?? ahora(), ...d.version !== "legado" ? { planVersion: d.version } : {} } : { plan: "TRIAL", planOrigen: "PROPIO" };
+  const { error } = await servicio.from("User").update(cambio).eq("id", uid);
+  if (error) console.error("plan_conjunto: no se pudo cambiar el plan", d.accion, error.code ?? "", (error.message ?? "").slice(0, 120));
 }
 async function marcarSinVinculo(tienda) {
   await servicio.from("Store").update({ accessTokenEnc: null, status: "DISCONNECTED", lastError: MENSAJE_SIN_VINCULO, updatedAt: ahora() }).eq("id", tienda.id);
@@ -1585,8 +1620,38 @@ function preciosPaisDe(previo, hoyPorSku, tarifas) {
   };
   return { paises, previos, calcular };
 }
+var noExisteFuncion = (e) => e?.code === "PGRST202" || e?.code === "42883";
+async function reservarPlazaActivo(uid, clave) {
+  const nada = async () => {
+  };
+  const r = await servicio.rpc("reservar_plaza_activo", { p_user: uid, p_clave: clave.slice(0, 120) });
+  if (r.error) {
+    if (!noExisteFuncion(r.error)) throw new ErrorApp("tope_sin_comprobar", "No se pudo comprobar cuántos productos puedes tener activos. No se ha publicado nada; inténtalo en un momento.");
+    const c = await servicio.rpc("capacidad_de_usuario", { p_user: uid });
+    if (c.error && !noExisteFuncion(c.error)) throw new ErrorApp("tope_sin_comprobar", "No se pudo comprobar cuántos productos puedes tener activos. No se ha publicado nada; inténtalo en un momento.");
+    if (!c.error && typeof c.data?.activos === "number") throw new ErrorApp("tope_sin_comprobar", "No se pudo comprobar cuántos productos puedes tener activos. No se ha publicado nada; inténtalo en un momento.");
+    return nada;
+  }
+  const d = r.data;
+  if (!d?.permitido) {
+    if (d?.motivo === "tope") throw new ErrorApp("tope_activos", `Tu plan permite ${d.tope} productos activos con DropshipPilot y ya los tienes${d.enCurso ? " (contando los que se están publicando ahora)" : ""}. Elimina alguno o sube de plan para publicar más.`, { tope: d.tope, activos: d.activos });
+    throw new ErrorApp("tope_sin_comprobar", "No se pudo comprobar cuántos productos puedes tener activos. No se ha publicado nada; inténtalo en un momento.");
+  }
+  if (d.sinTope) return nada;
+  return async () => {
+    await servicio.rpc("liberar_plaza_activo", { p_user: uid, p_clave: clave.slice(0, 120) });
+  };
+}
 async function accionPublicar(uid, cuerpo) {
   const tienda = await tiendaPropia(uid, cuerpo.storeId);
+  const liberarPlaza = await reservarPlazaActivo(uid, `${tienda.id}:${String(cuerpo.itemId ?? "")}`);
+  try {
+    return await publicarConPlaza(uid, cuerpo, tienda);
+  } finally {
+    await liberarPlaza().catch(() => void 0);
+  }
+}
+async function publicarConPlaza(uid, cuerpo, tienda) {
   const cfg = await conRetador(tienda, "config");
   await guardarConfig(tienda, cfg);
   const tarifas = tarifasDeConfig(cfg);

@@ -49,6 +49,7 @@ import { resenasParaRetador } from "./resenas.ts";
 import { envioParaRetador, huellaEnvio, type EnvioParaRetador } from "./retador-envio.ts";
 import { enviosExactosDeVariante, envioExactoDeVariante, metodosOfrecidos, opcionesQueCompensan, opcionesValidas } from "./opciones-envio.ts";
 import { huellaResenas, planificarSincronizacion, preciosPaisDistintos } from "./retador-sync.ts";
+import { decidirPlanConjunto } from "./plan-conjunto.ts";
 import { decidirPrecioAuto } from "./retador-precio-auto.ts";
 import { reglaDeFila } from "./reglas-precio.ts";
 
@@ -97,25 +98,33 @@ async function secretoCliente(): Promise<string | null> {
 }
 
 /**
- * Plan conjunto (contrato 1.6): si Retador dice `plan_conjunto: true`, el plan de Retador manda y esta app no cobra a esa cuenta;
- * las herramientas son las del plan equivalente de aquí (Gratis → Prueba, Pro → Starter, Premium → Pro) y no se regala más.
- * Si deja de ser conjunto (o se desvincula) y el plan venía de Retador, se vuelve a Prueba. Si no es conjunto, cada app cobra lo suyo.
+ * Plan conjunto: si Retador dice `plan_conjunto: true`, el plan de Retador manda y esta app no cobra a esa cuenta. La equivalencia vive
+ * en `_compartido/plan-conjunto.ts` (contrato 1.6 de hoy y la oferta 2027 solo si Retador la anuncia). No se regala más de lo contratado
+ * ni se baja un plan propio más alto; si deja de ser conjunto (o se desvincula) y el plan venía de Retador, se vuelve al plan gratuito.
  */
-const PLAN_EQUIVALENTE: Record<string, string> = { gratis: "TRIAL", pro: "STARTER", premium: "PRO" };
-
 async function aplicarPlanConjunto(uid: string, vendedor: any, simulada: boolean) {
   if (simulada) return;
-  const { data: u } = await servicio.from("User").select("plan,\"planOrigen\",\"planElegidoEn\"").eq("id", uid).maybeSingle();
+  // `planVersion` existe solo tras la migración de la oferta 2027; sin ella, todas las cuentas son «legado»
+  const leer = (campos: string) => servicio.from("User").select(campos).eq("id", uid).maybeSingle();
+  let r: any = await leer("plan,planOrigen,planElegidoEn,planVersion");
+  if (r.error) r = await leer("plan,planOrigen,planElegidoEn");
+  const u = r.data;
   if (!u) return;
-  const equivalente = PLAN_EQUIVALENTE[String(vendedor?.plan ?? "").toLowerCase()];
-  if (vendedor?.plan_conjunto === true && equivalente) {
-    // Si el usuario tiene un plan propio más alto contratado aquí, no se le baja; solo se le cambia lo que ya venía de Retador o era Prueba
-    if (u.planOrigen === "RETADOR" || u.plan === "TRIAL") {
-      await servicio.from("User").update({ plan: equivalente, planOrigen: "RETADOR", planElegidoEn: u.planElegidoEn ?? ahora() }).eq("id", uid);
-    }
-  } else if (u.planOrigen === "RETADOR") {
-    await servicio.from("User").update({ plan: "TRIAL", planOrigen: "PROPIO" }).eq("id", uid);
+  // La oferta nueva necesita las dos llaves: el anuncio de Retador y la de DropshipPilot, hoy apagada. Sin respuesta clara = cerrada
+  let abierta = false;
+  if (vendedor?.oferta_version === "2027-01") abierta = (await servicio.rpc("oferta_abierta", { p_user: uid, p_version: "2027-01" })).data === true;
+  const d = decidirPlanConjunto(u, vendedor, abierta);
+  if (d.accion === "nada") {
+    if (d.motivo !== "sin_cambios" && d.motivo !== "plan_propio") console.warn("plan_conjunto: se deja como está", d.motivo);
+    return;
   }
+  const cambio = d.accion === "aplicar"
+    // La versión solo se escribe cuando no es la de hoy, y nunca se baja (derechos adquiridos)
+    ? { plan: d.plan, planOrigen: "RETADOR", planElegidoEn: u.planElegidoEn ?? ahora(), ...(d.version !== "legado" ? { planVersion: d.version } : {}) }
+    // Deja de ser conjunto: vuelve al plan gratuito de su versión (la versión de la oferta NO se toca)
+    : { plan: "TRIAL", planOrigen: "PROPIO" };
+  const { error } = await servicio.from("User").update(cambio).eq("id", uid);
+  if (error) console.error("plan_conjunto: no se pudo cambiar el plan", d.accion, error.code ?? "", (error.message ?? "").slice(0, 120));
 }
 
 /** La clave ya no sirve en Retador (se desvinculó allí o caducó del todo): la cuenta pasa a «no vinculada» y se olvida la clave. */
@@ -796,8 +805,47 @@ function preciosPaisDe(previo: any, hoyPorSku: Map<string, VariantePreparada>, t
   return { paises, previos, calcular };
 }
 
+/**
+ * Oferta 2027 (PROPUESTA, `supabase/propuestas/2027/005`): tope de productos activos con DropshipPilot, SIN carreras.
+ * Se RESERVA la plaza en la base (bloqueo por cuenta) ANTES de llamar a Retador y se libera al terminar, salga bien o mal; dos
+ * publicaciones a la vez no pueden pasarse del tope. Las cuentas «legado» (todas hoy) y «sin límite» no tienen tope.
+ *  · Si la base no tiene la función (migración sin aplicar): solo se sigue si la cuenta tampoco tiene tope en su capacidad (legado).
+ *  · Cualquier otro error: NO se publica (se falla cerrado) y se dice que se reintente.
+ * Devuelve la función que libera la plaza (o una vacía).
+ */
+// SOLO «la función no existe» (por su código): cualquier otro fallo de la base no deja publicar
+const noExisteFuncion = (e: any) => e?.code === "PGRST202" || e?.code === "42883";
+async function reservarPlazaActivo(uid: string, clave: string): Promise<() => Promise<void>> {
+  const nada = async () => {};
+  const r = await servicio.rpc("reservar_plaza_activo", { p_user: uid, p_clave: clave.slice(0, 120) });
+  if (r.error) {
+    if (!noExisteFuncion(r.error)) throw new ErrorApp("tope_sin_comprobar", "No se pudo comprobar cuántos productos puedes tener activos. No se ha publicado nada; inténtalo en un momento.");
+    const c = await servicio.rpc("capacidad_de_usuario", { p_user: uid });
+    if (c.error && !noExisteFuncion(c.error)) throw new ErrorApp("tope_sin_comprobar", "No se pudo comprobar cuántos productos puedes tener activos. No se ha publicado nada; inténtalo en un momento.");
+    if (!c.error && typeof (c.data as any)?.activos === "number") throw new ErrorApp("tope_sin_comprobar", "No se pudo comprobar cuántos productos puedes tener activos. No se ha publicado nada; inténtalo en un momento.");
+    return nada; // legado: como hoy
+  }
+  const d: any = r.data;
+  if (!d?.permitido) {
+    if (d?.motivo === "tope") throw new ErrorApp("tope_activos", `Tu plan permite ${d.tope} productos activos con DropshipPilot y ya los tienes${d.enCurso ? " (contando los que se están publicando ahora)" : ""}. Elimina alguno o sube de plan para publicar más.`, { tope: d.tope, activos: d.activos });
+    throw new ErrorApp("tope_sin_comprobar", "No se pudo comprobar cuántos productos puedes tener activos. No se ha publicado nada; inténtalo en un momento.");
+  }
+  if (d.sinTope) return nada;
+  return async () => { await servicio.rpc("liberar_plaza_activo", { p_user: uid, p_clave: clave.slice(0, 120) }); };
+}
+
 async function accionPublicar(uid: string, cuerpo: any) {
   const tienda = await tiendaPropia(uid, cuerpo.storeId);
+  // Plaza reservada hasta que termina la publicación; al acabar (bien o mal) se libera: si salió bien, el producto ya cuenta como activo
+  const liberarPlaza = await reservarPlazaActivo(uid, `${tienda.id}:${String(cuerpo.itemId ?? "")}`);
+  try {
+    return await publicarConPlaza(uid, cuerpo, tienda);
+  } finally {
+    await liberarPlaza().catch(() => undefined);
+  }
+}
+
+async function publicarConPlaza(uid: string, cuerpo: any, tienda: any) {
   const cfg = await conRetador(tienda, "config");
   await guardarConfig(tienda, cfg);
   const tarifas = tarifasDeConfig(cfg);
