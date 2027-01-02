@@ -10,6 +10,8 @@ Todo está en `RetadorDPS/HERMES-`, rama `planificacion/planes-rentabilidad-2027
 - **En el servidor:** medición pasiva de CJ y AliExpress (`cj-catalogo` v21, `ali-catalogo` v30) y compatibilidad dormida con los planes 2027
   (`acciones-usuario` v17, `retador-tienda` v25, `monitor-proveedor` v7).
 - **Sigue siendo propuesta:** los planes 2027, sus límites, sus precios y sus comisiones. Nadie paga ni cambia de plan.
+- **Pendiente de mirar con el conector de DP** (no se pudo el 01/01): primera revisión real del vigilante v7 y primeras filas de CJ.
+  Consulta: `docs/consultas/comprobacion-pendiente-dp4.sql`.
 - **Medición:** primera fila real de AliExpress a las 15:20 UTC; CJ, todavía sin tráfico. La semana se consulta desde el 09/01 UTC con
   `docs/consultas/medicion-proveedores-7-dias.sql` (hace falta el conector de DP solo para eso).
 - **Evidencias de cada entrega:** [AVANCE_CLAUDE_DP_2027.md](AVANCE_CLAUDE_DP_2027.md). **Estado de los hitos:**

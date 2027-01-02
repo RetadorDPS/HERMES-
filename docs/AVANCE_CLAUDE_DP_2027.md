@@ -57,6 +57,16 @@ límite, administrador, plan propio y conjunto, nombre y versión desconocidos y
 - `CuentaProveedorEstado` sigue vacía: solo guarda el dato oficial de CJ.
 - La semana completa va del 02/01 al 08/01 UTC y se consulta **desde el 09/01**. El 08/01 todavía es una ventana parcial.
 
+**Sin comprobar por el cambio de conector (anotado el 02/01/2027)**
+
+El conector ya era el de Retador cuando tocaba mirar estas dos cosas, así que **no se sabe si salieron bien**:
+
+- La primera revisión real de un producto con el vigilante v7 (16:20 UTC del 01/01).
+- Las primeras filas de CJ en la medición y su dato oficial de cuota (22:20–22:40 UTC del 01/01).
+
+Consulta preparada, solo de lectura: `docs/consultas/comprobacion-pendiente-dp4.sql`. Se ejecuta la próxima vez que se conecte DropshipPilot, como tarde
+con el resumen del 09/01. Si el vigilante fallara, se vuelve a la v6; si fallara CJ, a la v20 (commits en la tabla y en DP2).
+
 **No comprobado:** publicar un producto de verdad, un pedido real, la oferta 2027 encendida y las pantallas con sesión real.
 
 **No hecho, fuera de la orden:** A5, A6, tareas y borrados (004), cron, cuota conjunta, cobros, IA y cambios en Retador.
